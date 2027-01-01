@@ -11,6 +11,7 @@ const FIRST_NAMES = ('Alexander Andreas Anja Anna Anne Antonia Ben Benjamin Bern
   'Philipp Pia Rebecca Ralf Robert Sabine Sabrina Sandra Sara Sarah Sebastian Silke Simon Simone Sofia Sophie Stefan Stefanie ' +
   'Steffen Stephan Susanne Sven Tanja Theo Thomas Tim Timo Tobias Tom Ulrike Uwe Vanessa Verena Victoria Wolfgang Yvonne').split(' ');
 
+const SAFE = new Set(STD_TERMS.map(t => t.toLowerCase()));
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wordRe = (s, flags) => new RegExp(`(?<![\\p{L}\\p{N}])(${esc(s)})(?=s?(?![\\p{L}\\p{N}]))`, 'gu' + flags);
 
@@ -91,8 +92,11 @@ function findEntities(text, list, extra = [], keep = new Set()) {
   scan(/(?:\p{Lu}[\p{L}-]*(?:straße|strasse|str\.|weg|gasse|platz|allee|ring|damm|ufer)|\p{Lu}[\p{L}-]* (?:Straße|Strasse|Str\.|Weg|Gasse|Platz|Allee|Ring|Damm|Ufer))(?: \d+ ?[a-z]?)?(?![\p{L}\p{N}])/gu, 'Adresse', 1);
   scan(/(?<!\d)\d{5} \p{Lu}[\p{L}-]+/gu, 'Ort', 1);
   scan(new RegExp(`(?<!\\d)(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}\\.\\s?\\d{1,2}\\.(?:\\s?\\d{2,4})?|\\d{1,2}(?:\\.)?\\s(?:${MONTHS})(?:\\s\\d{4})?|(?:${MONTHS})\\s\\d{4})(?![\\p{L}\\p{N}])`, 'gu'), 'Datum', 1);
+  for (const p of STD_PLACES) if (text.includes(p)) for (const m of text.matchAll(wordRe(p, ''))) add(m.index, m[1], 'Ort', null, 2);
   scan(/(?<!\p{L})(?:Herrn?|Frau|Dr\.|Prof\.|Doktor) (?:Dr\. )?(\p{Lu}[\p{L}-]+)/gu, 'Name', 2, 1);
-  for (const n of FIRST_NAMES) for (const m of text.matchAll(wordRe(n, ''))) add(m.index, m[1], 'Name', null, 3);
+  for (const n of new Set([...FIRST_NAMES, ...STD_NAMES])) if (text.includes(n)) for (const m of text.matchAll(wordRe(n, ''))) add(m.index, m[1], 'Name', null, 3);
+  const auto = spans.filter(s => s.prio < 2 || !(SAFE.has(s.str.toLowerCase()) || AMBIGUOUS.includes(s.str)));
+  spans.length = 0; spans.push(...auto);
   spans.sort((a, b) => a.prio - b.prio || (b.end - b.start) - (a.end - a.start));
   const taken = [];
   for (const s of spans) if (!taken.some(t => s.start < t.end && t.start < s.end)) taken.push(s);

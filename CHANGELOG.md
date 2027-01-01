@@ -1,5 +1,11 @@
 # Changelog GoJournal
 
+## 0.6.0 (2027-01-01)
+- Aufnahme-Knopf groß unten, Umbruch-Tasten darüber, Schritte Korrigieren, Speichern, KI
+- Häufige Hörfehler bei neue Zeile, neuer Stichpunkt, neuer Abschnitt; im Stichpunkt wirkt neue Zeile wie Enter
+- Dateiname automatisch (2026-12-25 (Fr.)), eine Notiz je Tag, Vaults und Ordner wählbar
+- Standardlisten (catalog.js), Erklärungen hinter ⓘ, Leitfrage, Rückgängig
+
 ## 0.5.0 (2027-01-01)
 - Feste Leiste unten: Rückgängig, Zeile, Punkt, Absatz, Start/Stopp
 - Sprachbefehl „streich das“

@@ -1,6 +1,6 @@
 // Netz zuerst (Updates kommen sofort an), Cache als Offline-Reserve.
-const CACHE = 'gojournal-0.5.0';
-const FILES = ['./', 'index.html', 'style.css', 'core.js', 'anon.js', 'app.js', 'manifest.webmanifest', 'version.json', 'icon-180.png', 'icon-192.png'];
+const CACHE = 'gojournal-0.6.0';
+const FILES = ['./', 'index.html', 'style.css', 'core.js', 'catalog.js', 'anon.js', 'app.js', 'manifest.webmanifest', 'version.json', 'icon-180.png', 'icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('gojournal-') && k !== CACHE).map(k => caches.delete(k))))
