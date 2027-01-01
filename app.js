@@ -578,6 +578,7 @@ function toggleMic(d) {
     if (mic !== m) return;
     clearTimeout(m.timer); addSpoken(d.id, pending); pending = '';
     mic = null; micNote = note; r.onresult = r.onend = r.onerror = null; r.abort(); paintMic(); stayAwake(false);
+    if (m.after) setTimeout(m.after);
     if (note && !m.stopping) { // nicht selbst gestoppt: Ton und Meldung
       beep();
       dialog(note, [['Später', ''], ['Weiter aufnehmen', 'primary', () => { micNote = ''; toggleMic(draft()); }]]);
@@ -636,10 +637,11 @@ function movable(box, name) {
     b.classList.add('movable', 'holdable');
     b.addEventListener('contextmenu', e => e.preventDefault());
     b.addEventListener('pointerdown', start => {
-      let active = false;
-      const timer = setTimeout(() => { active = true; b.classList.add('dragging'); navigator.vibrate?.(20); }, 450);
+      let active = false, moved = false;
+      const timer = setTimeout(() => { active = true; b.classList.add('dragging'); navigator.vibrate?.(20); }, 600);
       const move = e => {
         if (!active) { if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) > 12) clearTimeout(timer); return; }
+        if (Math.abs(e.clientX - start.clientX) > 12) moved = true;
         // Nicht den gezogenen Knopf verschieben, sondern den Nachbarn an ihm vorbei
         for (const other of box.querySelectorAll(':scope > button')) {
           if (other === b) continue;
@@ -652,7 +654,8 @@ function movable(box, name) {
         clearTimeout(timer);
         ['pointermove', 'pointerup', 'pointercancel'].forEach((n, i) => removeEventListener(n, i ? end : move));
         if (!active) return;
-        dragged = Date.now(); b.classList.remove('dragging');
+        b.classList.remove('dragging');
+        if (moved) dragged = Date.now(); // nur lange gedrückt: zählt als normaler Tipp
         Go.put('order.' + name, [...box.querySelectorAll(':scope > button')].map(key));
       };
       addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
@@ -666,8 +669,10 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!mic || !b || b.id === 'mic' || (b.closest('dialog, .breaks') && !b.classList.contains('stops'))) return;
   e.preventDefault(); e.stopPropagation();
+  // Reiter und Speichern laufen nach dem Stoppen von selbst; Kopieren und Kurzbefehle brauchen auf iOS einen echten Tipp.
+  if (b.closest('nav') || b.classList.contains('save')) mic.after = () => { const now = b.isConnected ? b : document.querySelector('#bar .save'); now?.click(); };
+  else micNote = 'Aufnahme wird beendet. Danach bitte noch einmal tippen.';
   if (!mic.stopping) mic.stop();
-  micNote = 'Aufnahme wird beendet. Danach bitte noch einmal tippen.';
 }, true);
 document.addEventListener('visibilitychange', () => { if (document.hidden) mic?.end('Aufnahme beendet.'); });
 
@@ -1005,8 +1010,8 @@ function shortcutSettings() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.11.2',
-  changelog: [['0.11.2', '2027-01-01', 'Liste erkennt beide Apostroph-Arten; Zurücksetzen nutzt die Schreibweise der Liste.'], ['0.11.1', '2027-01-01', 'Anzeige zeigt genau den Text in der Zwischenablage.'], ['0.11.0', '2027-01-01', 'Kurzbefehle wahlweise mit Klartext oder anonym, eigener Reiter Anonymisieren, Knöpfe verschiebbar, Hilfe bei blockierter Spracherkennung.'], ['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.12.0',
+  changelog: [['0.12.0', '2027-01-01', 'Knöpfe reagieren zuverlässiger, untere Leiste bleibt unten.'], ['0.11.2', '2027-01-01', 'Liste erkennt beide Apostroph-Arten; Zurücksetzen nutzt die Schreibweise der Liste.'], ['0.11.1', '2027-01-01', 'Anzeige zeigt genau den Text in der Zwischenablage.'], ['0.11.0', '2027-01-01', 'Kurzbefehle wahlweise mit Klartext oder anonym, eigener Reiter Anonymisieren, Knöpfe verschiebbar, Hilfe bei blockierter Spracherkennung.'], ['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {}, days: {} }),
   testData: () => ({
     test: true,

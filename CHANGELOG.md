@@ -1,5 +1,11 @@
 # Changelog GoJournal
 
+## 0.12.0 (2027-01-01)
+- Länger gedrückte Knöpfe lösen wieder aus; nur echtes Verschieben wird nicht als Tipp gewertet
+- Sichtbare Rückmeldung beim Drücken, größere Umschalter
+- Während der Aufnahme reichen für Reiter und Speichern ein Tipp
+- Untere Leiste rutscht nach der Tastatur nicht mehr nach oben
+
 ## 0.11.2 (2027-01-01)
 - Anonymisieren nach Liste: gerader und typografischer Apostroph gelten gleich (O'Brien, O’Brien)
 - Beim Zurücksetzen wird die Schreibweise aus der Liste verwendet („david“ wird wieder „David“)

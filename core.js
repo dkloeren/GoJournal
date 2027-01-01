@@ -82,6 +82,24 @@ const ibtn = (name, label, onclick, cls = '') => el('button', { type: 'button', 
 // Feste Leiste über den Reitern: links Zurück/Rückgängig, rechts breit die Hauptaktion.
 const actionbar = (...k) => el('div', { className: 'actionbar' }, ...k);
 // Gedrückt halten (500 ms). Ein normaler Tipp bleibt unverändert.
+// iOS: Sofortige Druck-Rückmeldung (:active wirkt dort nur mit Touch-Listener).
+document.addEventListener('touchstart', () => {}, { passive: true });
+// iOS-Homescreen-Apps bleiben nach der Tastatur manchmal zu niedrig: die untere Leiste hängt dann in der Luft.
+// Einmal aus- und einblenden lässt Safari die Höhe neu messen.
+let fullHeight = innerHeight;
+addEventListener('resize', () => { fullHeight = Math.max(fullHeight, innerHeight); });
+addEventListener('orientationchange', () => { fullHeight = 0; });
+function healViewport() {
+  if (document.activeElement?.matches('input, textarea, select')) return;
+  scrollTo(0, 0);
+  if (fullHeight - innerHeight <= 4) return;
+  const kept = [...document.querySelectorAll('main, textarea, dialog')].map(n => [n, n.scrollTop]);
+  document.body.style.display = 'none';
+  void document.body.offsetHeight;
+  document.body.style.display = '';
+  kept.forEach(([n, y]) => { n.scrollTop = y; });
+}
+['focusout', 'pageshow', 'visibilitychange'].forEach(n => addEventListener(n, () => setTimeout(healViewport, 250)));
 function hold(node, fn) {
   let t, x, y, fired = false;
   const stop = () => clearTimeout(t);
