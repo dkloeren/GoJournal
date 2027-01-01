@@ -1,5 +1,11 @@
 # Changelog GoJournal
 
+## 0.11.0 (2027-01-01)
+- „Anonymisieren“ ist ein eigener Reiter unten und arbeitet am aktuellen Entwurf
+- Umschalter „Klartext / Anonym“ neben dem Kurzbefehl; beim Einsetzen werden Platzhalter zurückübersetzt
+- Blockierte Spracherkennung: Meldung mit „Nochmal fragen“ und Weg in die iOS-Einstellungen
+- Knöpfe der unteren Reihen lange drücken und seitlich ziehen; die Reihenfolge bleibt gespeichert
+
 ## 0.10.6 (2027-01-01)
 - Kurzbefehle bekommen nur noch den reinen Text, den Auftrag enthält der Kurzbefehl selbst (Texte zum Kopieren unter Mehr)
 - Auftrag und Platzhalter-Hinweis nur bei „Für externe KI kopieren“

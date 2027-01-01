@@ -49,6 +49,10 @@ dialog .row:has(> :nth-child(3)) { flex-direction:column; align-items:stretch; }
 dialog.lock { width:100%; height:100%; max-width:none; max-height:none; border:0; border-radius:0; background:var(--bg); padding:32px; }
 dialog.lock[open] { display:flex; flex-direction:column; justify-content:center; gap:16px; text-align:center; }
 dialog.lock::backdrop { background:var(--bg); }
+.movable { touch-action:none; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+#bar .btn.dragging, #dock .btn.dragging { outline:2px dashed var(--accent); transform:scale(1.08); opacity:.85; }
+#dock .row > .btn.share { flex:none; font-size:13px; padding:8px 10px; }
+.btn.share { flex:none; }
 .ghost mark { background:rgba(99,210,182,.18); color:var(--accent); border-radius:4px; }
 .returned .btn.paste { background:var(--accent); border-color:var(--accent); color:#0b0d10; animation:rec2 1.4s ease-in-out infinite; }
 .returned textarea.pastehere { border:2px solid var(--accent); }
@@ -60,7 +64,7 @@ Object.assign(ICONS, {
   bullet: 'M6 10a2 2 0 100 4 2 2 0 000-4zM13 12h8', pilcrow: 'M13 4v16M17 4v16M20 4H9.5a4.5 4.5 0 000 9H13',
   selectall: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 10h8M8 14h8', copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   paste: 'M9 3h6v4H9zM9 5H6v16h12V5h-3M12 10v7M9 14l3 3 3-3', keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M17 10h.01M8 14h8',
-  bolt: 'M13 2L4 14h6l-1 8 9-12h-6z', pen: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3', find: 'M10 4a6 6 0 100 12 6 6 0 000-12zM15 15l5 5',
+  mask: 'M3 7c3 0 5-1 9-1s6 1 9 1c0 7-3 11-6 11-1.5 0-2-2-3-2s-1.500 2-3 2c-3 0-6-4-6-11zM8 11h.01M16 11h.01', bolt: 'M13 2L4 14h6l-1 8 9-12h-6z', pen: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3', find: 'M10 4a6 6 0 100 12 6 6 0 000-12zM15 15l5 5',
 });
 // Erklärungen nur auf Wunsch, als Blase
 const info = text => ibtn('info', 'Erklärung', () => say(text));
@@ -431,10 +435,25 @@ async function readClip() {
   dialog(problem, [['Schließen', ''], ['Ansehen', 'primary', clipSheet]]);
   return null;
 }
+// Wahl: Kurzbefehle bekommen den Klartext oder die anonymisierte Fassung. Die Zuordnung bleibt für die Rückübersetzung.
+function shareText(text) {
+  if (!settings().anonShortcut) return text;
+  const keepAll = new Set(Go.db.list.filter(e => !isAnon(e)).map(e => e.term.toLowerCase()));
+  const a = anonymize(text, Go.db.list.filter(isAnon), [], keepAll, Math.floor(Math.random() * 900));
+  Go.put(Go.key('smap'), { ...Go.get(Go.key('smap'), {}), ...a.map });
+  return a.text;
+}
+const unshare = text => restore(text, Go.get(Go.key('smap'), {}));
+const shareToggle = () => {
+  const on = !!settings().anonShortcut;
+  const b = btn(on ? 'Anonym' : 'Klartext', () => { setSettings({ anonShortcut: !on }); toast(on ? 'Kurzbefehle bekommen den Klartext' : 'Kurzbefehle bekommen den anonymen Text'); Go.render(); }, 'share' + (on ? ' primary' : ''));
+  b.onmousedown = keep;
+  return b;
+};
 async function runShortcut(place, text, extra = {}) {
   const k = chosen(place);
   if (!k) return say('Unter „Mehr“ ist kein Kurzbefehl eingetragen.');
-  const sent = k.input ? text : null;
+  const sent = k.input ? shareText(text) : null;
   if (k.input && !await copy(sent)) return;
   done(); waiting = { place, sent, ...extra };
   // Nur der Text: direkt als „Kurzbefehleingabe“ und zusätzlich in der Zwischenablage.
@@ -443,7 +462,7 @@ async function runShortcut(place, text, extra = {}) {
 // Auswahl, welcher Kurzbefehl an dieser Stelle läuft.
 function shortcutRow(place, run, ...more) {
   const pick = shortcutPick(place);
-  return pick && row(pick, tool('bolt', 'Kurzbefehl ausführen', run, ''), ...more);
+  return pick && row(pick, shareToggle(), tool('bolt', 'Kurzbefehl ausführen', run, ''), ...more);
 }
 function shortcutPick(place) {
   const list = shortcuts();
@@ -465,7 +484,7 @@ function tools(ta) {
       if (t === null) return;
       if (waiting?.place === 'write' && waiting.value === ta.value) ta.setSelectionRange(...waiting.range);
       done(); remember(ta);
-      insertAtCursor(ta, before => [before + t, '']);
+      insertAtCursor(ta, before => [before + unshare(t), '']);
     }, 'grow paste'),
     tool('keyboard', 'Tastatur ein oder aus', () => keyboard(ta)));
 }
@@ -482,7 +501,15 @@ function runOnDraft(ta) {
 // Feste Leiste über den Tabs, nur im Diktat. Bearbeiten: Stift, oder von selbst, sobald Text markiert wird.
 let editing = false, hadSelection = false;
 const needText = fn => () => { draft().text.trim() ? fn() : say('Noch kein Text.'); };
-const startAI = () => { run = { extra: [], keep: new Set(), seed: Math.floor(Math.random() * 900), task: 'Zusammenfassen' }; open('anon'); };
+// Eigener Reiter, arbeitet immer am aktuellen Entwurf. Beim erneuten Betreten neue Platzhalter-Nummern.
+const newSeed = () => Math.floor(Math.random() * 900);
+function anonTab() {
+  const d = draft();
+  if (!d.text.trim()) return [el('h1', {}, 'Anonymisieren'), dim('Das Diktat ist leer. Sprich erst einen Text ein oder öffne unter „Einträge“ einen.'), btn('Zum Diktat', () => Go.go('write'), 'primary')];
+  if (run?.id !== d.id) run = { id: d.id, extra: [], keep: new Set(), seed: newSeed(), task: 'Zusammenfassen' };
+  else if (run.left) { run.seed = newSeed(); run.left = false; }
+  return anon();
+}
 function paintDock(show) {
   let dock = document.getElementById('dock');
   if (!dock) document.getElementById('bar').before(dock = el('div', { id: 'dock', className: 'breaks' }));
@@ -491,14 +518,17 @@ function paintDock(show) {
   const ta = document.querySelector('textarea.journal');
   // „stops“: beendet wie die übrigen Knöpfe erst die Aufnahme
   const step = (pic, label, fn) => ibtn(pic, label, needText(fn), 'stops');
-  const steps = [step('wand', 'Korrigieren', () => open('fix')), step('spark', 'KI und Anonymisieren', startAI)];
-  const panel = el('div', { id: 'edit' }, tools(ta), shortcutRow('write', () => runOnDraft(ta), ...steps) || row(...steps));
+  const steps = [step('wand', 'Korrigieren', () => open('fix'))];
+  const bar1 = tools(ta);
+  bar1.append(...steps);
+  const panel = el('div', { id: 'edit' }, bar1, shortcutRow('write', () => runOnDraft(ta)));
   const [back, ...breaks] = breakKeys();
   back.id = 'undo';
   // Schließen hebt die Markierung auf, sonst ginge die Leiste gleich wieder auf.
   const pen = tool('pen', 'Text bearbeiten', () => { editing = !editing; if (!editing) ta.selectionStart = ta.selectionEnd; paintEdit(); }, '');
   pen.id = 'pen';
   dock.replaceChildren(panel, row(back, ...breaks, pen));
+  movable(bar1, 'tools'); movable(dock.lastChild, 'breaks'); movable(document.getElementById('bar'), 'bar');
   ['select', 'click', 'input'].forEach(n => ta.addEventListener(n, paintEdit));
   paintEdit();
 }
@@ -533,6 +563,11 @@ function toggleMic(d) {
   if (navigator.audioSession) navigator.audioSession.type = 'auto';
   const m = mic = { live: '', stopping: false };
   let r, pending = '', silent = 0, open = [], taken = [];
+  const denied = () => {
+    m.stopping = true; m.end(); // still beenden, dann erklären statt nur zu scheitern
+    dialog('Die Spracherkennung ist blockiert. Tippe auf „Nochmal fragen“. Kommt keine Abfrage: App ganz schließen und neu öffnen. Sonst in den iOS-Einstellungen unter Datenschutz & Sicherheit › Mikrofon und › Spracherkennung erlauben und unter Allgemein › Tastatur die Diktierfunktion einschalten. Das App-Symbol nicht löschen, sonst sind die Einträge weg.',
+      [['Schließen', ''], ['Nochmal fragen', 'primary', () => toggleMic(draft())]]);
+  };
   m.end = (note = '') => {
     if (mic !== m) return;
     clearTimeout(m.timer); addSpoken(d.id, pending); pending = '';
@@ -565,7 +600,10 @@ function toggleMic(d) {
       }
       m.live = pending; paintMic();
     };
-    r.onerror = e => { if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(e.error)) m.end(failed); };
+    r.onerror = e => {
+      if (['not-allowed', 'service-not-allowed'].includes(e.error)) denied();
+      else if (['audio-capture', 'network'].includes(e.error)) m.end(failed);
+    };
     // Safari beendet nach Sprechpausen selbst; dann neu starten, aber nicht endlos.
     r.onend = () => {
       addSpoken(d.id, pending); pending = ''; open = [];
@@ -580,8 +618,45 @@ function toggleMic(d) {
   paintMic();
 }
 
+// Gedrückt halten, dann seitlich ziehen: ordnet die Knöpfe einer Reihe um. Die Reihenfolge bleibt auf dem Gerät.
+let dragged = 0;
+function movable(box, name) {
+  const items = [...box.children].filter(c => c.tagName === 'BUTTON');
+  const key = b => b.id || b.dataset.key || b.getAttribute('aria-label');
+  const order = Go.get('order.' + name, []);
+  const rank = b => { const i = order.indexOf(key(b)); return i < 0 ? order.length + items.indexOf(b) : i; };
+  box.append(...[...items].sort((a, b) => rank(a) - rank(b)));
+  items.forEach(b => {
+    b.classList.add('movable', 'holdable');
+    b.addEventListener('contextmenu', e => e.preventDefault());
+    b.addEventListener('pointerdown', start => {
+      let active = false;
+      const timer = setTimeout(() => { active = true; b.classList.add('dragging'); navigator.vibrate?.(20); }, 450);
+      const move = e => {
+        if (!active) { if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) > 12) clearTimeout(timer); return; }
+        // Nicht den gezogenen Knopf verschieben, sondern den Nachbarn an ihm vorbei
+        for (const other of box.querySelectorAll(':scope > button')) {
+          if (other === b) continue;
+          const r = other.getBoundingClientRect(), mid = r.left + r.width / 2;
+          const before = !!(other.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+          if (before && e.clientX < mid) { b.after(other); } else if (!before && e.clientX > mid) { b.before(other); }
+        }
+      };
+      const end = () => {
+        clearTimeout(timer);
+        ['pointermove', 'pointerup', 'pointercancel'].forEach((n, i) => removeEventListener(n, i ? end : move));
+        if (!active) return;
+        dragged = Date.now(); b.classList.remove('dragging');
+        Go.put('order.' + name, [...box.querySelectorAll(':scope > button')].map(key));
+      };
+      addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+    });
+  });
+}
+
 // Während der Aufnahme stoppt jeder andere Knopf zuerst das Mikrofon, damit kein Text verloren geht.
 document.addEventListener('click', e => {
+  if (Date.now() - dragged < 500) { e.preventDefault(); e.stopPropagation(); return; } // Verschieben löst nichts aus
   const b = e.target.closest('button');
   if (!mic || !b || b.id === 'mic' || (b.closest('dialog, .breaks') && !b.classList.contains('stops'))) return;
   e.preventDefault(); e.stopPropagation();
@@ -649,7 +724,7 @@ function write() {
   text.addEventListener('scroll', () => { const g = text.nextSibling; if (g) g.scrollTop = text.scrollTop; });
   return [
     row(el('h1', {}, 'Diktat'), el('div', { id: 'name', className: 'grow dim' }),
-      ibtn('plus', 'Neuer Eintrag', () => replaceDraft(blank())), info('Befehle beim Sprechen: „Punkt“, „Komma“, „Fragezeichen“, „neuer Satz“, „neue Zeile“, „neuer Stichpunkt“, „neuer Absatz“, „streich das“. Ein Tipp in den Text markiert das Wort, Sprache ersetzt die Markierung. Bei markiertem Text oder über den Stift erscheinen Markieren, Kopieren, Einsetzen, Tastatur, Kurzbefehl, Korrigieren und KI. Die Aufnahme nutzt die Spracherkennung von Safari, dabei kann Audio an Apple gehen.')),
+      ibtn('plus', 'Neuer Eintrag', () => replaceDraft(blank())), info('Befehle beim Sprechen: „Punkt“, „Komma“, „Fragezeichen“, „neuer Satz“, „neue Zeile“, „neuer Stichpunkt“, „neuer Absatz“, „streich das“. Ein Tipp in den Text markiert das Wort, Sprache ersetzt die Markierung. Bei markiertem Text oder über den Stift erscheinen Markieren, Kopieren, Einsetzen, Tastatur, Kurzbefehl und Korrigieren. Anonymisieren und KI haben unten einen eigenen Reiter. Die Aufnahme nutzt die Spracherkennung von Safari, dabei kann Audio an Apple gehen.')),
     settings().prompt ? dim(QUESTIONS[new Date(d.date).getDate() % QUESTIONS.length]) : null,
     el('div', { className: 'live' }, text, el('div', { className: 'ghost', 'aria-hidden': 'true' })),
     el('div', { id: 'micinfo', className: 'dim', role: 'status' }, micNote),
@@ -670,8 +745,8 @@ function fix() {
     else Go.db.list.push({ id: uid(), term: h.term, kind: 'Begriff', aliases: [heard], anon: false });
     Go.save(); Go.render();
   };
-  const replaceText = v => {
-    const old = d.text;
+  const replaceText = input => {
+    const old = d.text, v = unshare(input);
     done(); d.text = v; delete d.sentAt; setDraft(d); Go.render();
     toast('Text ersetzt', () => { d.text = old; setDraft(d); Go.render(); });
   };
@@ -766,8 +841,8 @@ function anon() {
   const find = () => [
     shortcutRow('terms', () => runShortcut('terms', d.text), tool('paste', 'Funde einsetzen', async () => { await takeTerms(d); Go.render(); }, 'paste')),
     pasteField('Oder hier lange drücken und „Einsetzen“', async text => { await takeTerms(d, text); Go.render(); }),
-    dim('Blitz schickt nur den Klartext an den Kurzbefehl (Modell „Auf dem Gerät“). Danach „Einsetzen“.'),
-    btn('Nur Text für Kurzbefehl kopieren', () => copy(d.text).then(ok => ok && toast('Text kopiert'))),
+    dim(`Blitz schickt nur den ${settings().anonShortcut ? 'anonymisierten Text' : 'Klartext'} an den Kurzbefehl (Modell „Auf dem Gerät“). Danach „Einsetzen“.`),
+    btn('Nur Text für Kurzbefehl kopieren', () => copy(shareText(d.text)).then(ok => ok && toast('Text kopiert'))),
     // Inhalt und Fehler stehen direkt hier, zum Prüfen ohne Umweg
     btn('Zwischenablage ansehen', async () => {
       await inspectClip(); Go.render();
@@ -798,7 +873,7 @@ function anon() {
           if (!value()) return;
           const result = restore(value(), saved);
           restored.replaceChildren(el('div', { className: 'form' }, el('div', { className: 'preview' }, result),
-            btn('An den Eintrag anhängen', () => { d.text = `${d.text.trim()}\n\n### KI (${run.task})\n${result}`; delete d.sentAt; run = null; setDraft(d); open(null); }, 'primary'),
+            btn('An den Eintrag anhängen', () => { d.text = `${d.text.trim()}\n\n### KI (${run.task})\n${result}`; delete d.sentAt; run = null; setDraft(d); Go.go('write'); }, 'primary'),
             btn('Kopieren', () => copy(result, 'Kopiert.'))));
         })), restored,
       ] : dim('Erst den anonymen Text kopieren. Die Zuordnung bleibt auf dem Gerät.'),
@@ -808,7 +883,7 @@ function anon() {
   const tabs = seg(Object.keys(parts), run.part || 'Finden', p => { run.part = p; Go.render(); });
   tabs.classList.add('three');
   return [
-    actionbar(ibtn('back', 'Zurück zum Diktat', () => { run = null; open(null); }), btn('Anonym kopieren', () => copyAnon(a.text), 'grow primary')),
+    actionbar(btn('Anonym kopieren', () => copyAnon(a.text), 'grow primary')),
     row(el('h1', { className: 'grow' }, 'Anonymisieren'), info('Bitte prüfen: Unbekannte Namen und Orte findet die App nicht sicher. Wort antippen, um es zu ersetzen. Platzhalter antippen, um ihn wieder im Klartext zu zeigen.')),
     view,
     dim('Wort antippen ersetzt, Platzhalter antippen zeigt.'),
@@ -876,7 +951,7 @@ function listView() {
   kinds.classList.add('kinds');
   draw();
   return [
-    listReturn && run ? actionbar(btn('Zurück zum Anonymisieren', () => { listReturn = false; Go.go('write'); if (run) open('anon'); }, 'grow primary')) : null,
+    listReturn && run ? actionbar(btn('Zurück zum Anonymisieren', () => { listReturn = false; Go.go('anon'); }, 'grow primary')) : null,
     row(el('h1', { className: 'grow' }, 'Liste'), info(`Eine Liste für beides: Jeder Eintrag verbessert die Korrektur. Mit Haken wird er beim Anonymisieren auch ersetzt (Begriffe sind ohne Haken). Fest eingebaut sind außerdem ${STD_TERMS.length} Kletterbegriffe (bleiben stehen), ${STD_PLACES.length} Orte und ${STD_NAMES.length} Vornamen (werden ersetzt).`)),
     field1,
     dim('Neu eintragen als:'), kinds,
@@ -924,8 +999,8 @@ function shortcutSettings() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.10.6',
-  changelog: [['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.11.0',
+  changelog: [['0.11.0', '2027-01-01', 'Kurzbefehle wahlweise mit Klartext oder anonym, eigener Reiter Anonymisieren, Knöpfe verschiebbar, Hilfe bei blockierter Spracherkennung.'], ['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {}, days: {} }),
   testData: () => ({
     test: true,
@@ -937,10 +1012,11 @@ Go.start({
   valid: d => isList(d.entries, e => isText(e.date) && isText(e.text)) && isList(d.list, e => isText(e.term) && isText(e.kind)),
   onModeChange: () => { run = null; skipped = []; history = []; done(); },
   settings: settingsView,
-  onRender: tab => paintDock(tab === 'write' && !Go.open),
-  tabs: [['write', 'mic', 'Diktat'], ['entries', 'list', 'Einträge'], ['list', 'star', 'Liste']],
+  onRender: tab => { if (run && tab !== 'anon') run.left = true; paintDock(tab === 'write' && !Go.open); },
+  tabs: [['write', 'mic', 'Diktat'], ['anon', 'mask', 'Anonymisieren'], ['entries', 'list', 'Einträge'], ['list', 'star', 'Liste']],
   views: {
-    write: () => Go.open === 'fix' ? fix() : Go.open === 'anon' && run ? anon() : write(),
+    write: () => Go.open === 'fix' ? fix() : write(),
+    anon: anonTab,
     entries,
     list: listView,
   },
