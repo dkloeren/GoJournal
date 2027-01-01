@@ -65,6 +65,7 @@ dialog.lock::backdrop { background:var(--bg); }
 @keyframes rec2 { 50% { box-shadow:0 0 0 6px rgba(99,210,182,.35) } }
 @media (prefers-reduced-motion:reduce) { .returned .btn.paste { animation:none; } }`));
 Object.assign(ICONS, {
+  erase: 'M21 5H9l-6 7 6 7h12zM18 9l-6 6M12 9l6 6',
   wand: 'M4 20L16 8M14 6l4 4M6 3v4M4 5h4M19 14v4M17 16h4', save: 'M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7',
   spark: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z', newline: 'M20 5v7a3 3 0 01-3 3H5M9 11l-4 4 4 4',
   bullet: 'M6 10a2 2 0 100 4 2 2 0 000-4zM13 12h8', pilcrow: 'M13 4v16M17 4v16M20 4H9.5a4.5 4.5 0 000 9H13',
@@ -213,6 +214,33 @@ function paintMic() {
   document.body.classList.toggle('recording', !!mic && !mic.stopping);
   if (b) { b.replaceChildren(icon(mic ? 'pause' : 'mic')); b.setAttribute('aria-label', micLabel()); document.getElementById('micinfo').textContent = micNote; }
   paintLive();
+  paintErase();
+}
+// Während der Aufnahme wird aus „Speichern“ „Löschen“: Markierung, sonst das Wort vor der Schreibmarke.
+function paintErase() {
+  const b = document.querySelector('#bar .save'), ta = document.querySelector('textarea.journal');
+  if (!b || !ta) return;
+  const on = !!mic, marked = ta.selectionStart !== ta.selectionEnd;
+  if (b.classList.contains('erasing') !== on) {
+    b.classList.toggle('erasing', on);
+    b.classList.toggle('breaks', on); // stoppt die Aufnahme nicht
+    b.replaceChildren(icon(on ? 'erase' : 'save'));
+    b.setAttribute('aria-label', on ? 'Löschen' : 'Speichern');
+    b.title = on ? 'Löschen' : 'Speichern';
+  }
+  b.disabled = on && !marked && !(document.activeElement === ta && ta.selectionStart > 0);
+}
+function erase() {
+  const ta = document.querySelector('textarea.journal');
+  mic?.flush(); // schon Gehörtes erst übernehmen
+  let from = ta.selectionStart;
+  const to = ta.selectionEnd;
+  if (from === to) from -= (ta.value.slice(0, to).match(/(?:[ \t]*\S+[ \t]*|\s)$/)?.[0].length || 0);
+  if (from === to) return;
+  remember(ta);
+  ta.setRangeText('', from, to, 'end');
+  ta.dispatchEvent(new Event('input'));
+  paintErase();
 }
 
 // Angesagte Satzzeichen und Umbrüche. Nach Artikeln u. Ä. bleiben „Punkt“ und „Komma“ normale Wörter.
@@ -545,7 +573,7 @@ function paintDock(show) {
   bar.append(pen);
   dock.replaceChildren(panel, row(back, ...breaks));
   movable(bar1, 'tools'); movable(dock.lastChild, 'breaks2'); movable(bar, 'bar2'); // neue Namen: alte Reihenfolgen gelten nicht mehr
-  ['select', 'click', 'input'].forEach(n => ta.addEventListener(n, paintEdit));
+  ['select', 'click', 'input', 'focus', 'blur'].forEach(n => ta.addEventListener(n, paintEdit));
   paintEdit();
 }
 // Name, unter dem gespeichert wird, und ob der Stand schon gesichert ist
@@ -567,6 +595,7 @@ function paintEdit() {
   const back = document.getElementById('undo');
   if (back) back.disabled = !history.length;
   paintName();
+  paintErase();
 }
 document.addEventListener('selectionchange', paintEdit);
 
@@ -737,6 +766,12 @@ function lockSettings() {
 }
 
 const QUESTIONS = ['Was war heute das Beste?', 'Was hat dich beschäftigt?', 'Worauf bist du stolz?', 'Was hast du gelernt?', 'Mit wem hattest du eine gute Zeit?', 'Was nimmst du dir für morgen vor?'];
+function saveButton() {
+  const b = ibtn('save', 'Speichern', () => { if (mic) erase(); else needText(saveSheet)(); }, 'tall save');
+  b.id = 'save'; // fester Name für die gespeicherte Reihenfolge, auch während er „Löschen“ zeigt
+  b.onmousedown = e => { if (mic) e.preventDefault(); }; // Schreibmarke und Markierung bleiben
+  return b;
+}
 function write() {
   const d = draft();
   const text = editor(el('textarea', { className: 'journal pastehere', 'aria-label': 'Journaltext', placeholder: 'Aufnehmen oder einsetzen …',
@@ -749,7 +784,7 @@ function write() {
     settings().prompt ? dim(QUESTIONS[new Date(d.date).getDate() % QUESTIONS.length]) : null,
     el('div', { className: 'live' }, text, el('div', { className: 'ghost', 'aria-hidden': 'true' })),
     el('div', { id: 'micinfo', className: 'dim', role: 'status' }, micNote),
-    actionbar(ibtn('save', 'Speichern', needText(saveSheet), 'tall save'),
+    actionbar(saveButton(),
       window.GO_ARTIFACT ? null : el('button', { type: 'button', id: 'mic', className: 'btn mic grow tall', 'aria-label': micLabel(), onmousedown: keep, onclick: () => { micNote = ''; toggleMic(d); } }, icon(mic ? 'pause' : 'mic'))),
   ];
 }
@@ -1043,8 +1078,8 @@ function shortcutSettings() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.13.1',
-  changelog: [['0.13.1', '2027-01-02', 'Text im Diktat dünner und kleiner, mit und ohne Mikrofon gleich.'], ['0.13.0', '2027-01-01', 'Anonymisieren aufgeräumt, Wörter ziehen, „Neue Wörter“; Speichern, Mikrofon, Stift unten.'], ['0.12.0', '2027-01-01', 'Knöpfe reagieren zuverlässiger, untere Leiste bleibt unten.'], ['0.11.2', '2027-01-01', 'Liste erkennt beide Apostroph-Arten; Zurücksetzen nutzt die Schreibweise der Liste.'], ['0.11.1', '2027-01-01', 'Anzeige zeigt genau den Text in der Zwischenablage.'], ['0.11.0', '2027-01-01', 'Kurzbefehle wahlweise mit Klartext oder anonym, eigener Reiter Anonymisieren, Knöpfe verschiebbar, Hilfe bei blockierter Spracherkennung.'], ['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.14.0',
+  changelog: [['0.14.0', '2027-01-02', 'Während der Aufnahme löscht der linke Knopf Markierung oder letztes Wort.'], ['0.13.1', '2027-01-02', 'Text im Diktat dünner und kleiner, mit und ohne Mikrofon gleich.'], ['0.13.0', '2027-01-01', 'Anonymisieren aufgeräumt, Wörter ziehen, „Neue Wörter“; Speichern, Mikrofon, Stift unten.'], ['0.12.0', '2027-01-01', 'Knöpfe reagieren zuverlässiger, untere Leiste bleibt unten.'], ['0.11.2', '2027-01-01', 'Liste erkennt beide Apostroph-Arten; Zurücksetzen nutzt die Schreibweise der Liste.'], ['0.11.1', '2027-01-01', 'Anzeige zeigt genau den Text in der Zwischenablage.'], ['0.11.0', '2027-01-01', 'Kurzbefehle wahlweise mit Klartext oder anonym, eigener Reiter Anonymisieren, Knöpfe verschiebbar, Hilfe bei blockierter Spracherkennung.'], ['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {}, days: {} }),
   testData: () => ({
     test: true,

@@ -1,5 +1,8 @@
 # Changelog GoJournal
 
+## 0.14.0 (2027-01-02)
+- Während der Aufnahme wird „Speichern“ zu „Löschen“: entfernt die Markierung, sonst das Wort vor der Schreibmarke. Aktiv nur mit Markierung oder Schreibmarke im Text; „Rückgängig“ holt es zurück
+
 ## 0.13.1 (2027-01-02)
 - Text im Diktat dünner und etwas kleiner, mit und ohne Mikrofon gleich
 - Kein automatisches Hineinzoomen beim Öffnen der Tastatur
