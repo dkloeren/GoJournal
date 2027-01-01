@@ -339,14 +339,55 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) waiting.left = true;
   else if (waiting.left) document.body.classList.add('returned');
 });
-async function readClip() {
-  let t;
-  try { t = await navigator.clipboard.readText(); }
-  catch { say('Einsetzen wurde nicht erlaubt. Bitte auf den Knopf tippen und dann „Einsetzen“ bestätigen.'); return null; }
-  if (!t.trim()) { say('Die Zwischenablage ist leer.'); return null; }
-  if (waiting && t === waiting.sent) { say('Der Kurzbefehl hat noch kein Ergebnis in die Zwischenablage gelegt.'); return null; }
-  return t;
+// Liest die Zwischenablage mit allen Formaten. Kurzbefehle legen Modell-Antworten oft nur als formatierten Text ab,
+// dann liefert readText() nichts, obwohl etwas da ist.
+let lastClip = null; // für die Testanzeige
+const fromHtml = html => new DOMParser().parseFromString(html.replace(/<br\s*\/?>|<\/(p|div|li|h\d|tr)>/gi, '$&\n'), 'text/html').body.textContent.trim();
+async function inspectClip() {
+  const info = { at: new Date(), types: [], text: '', error: '' };
+  try {
+    if (navigator.clipboard.read) {
+      const parts = {};
+      for (const item of await navigator.clipboard.read())
+        for (const type of item.types) { info.types.push(type); if (type.startsWith('text/')) parts[type] = await (await item.getType(type)).text(); }
+      info.text = parts['text/plain']?.trim() ? parts['text/plain'] : parts['text/html'] ? fromHtml(parts['text/html']) : parts['text/uri-list'] || '';
+    } else info.text = await navigator.clipboard.readText();
+  } catch (e) { info.error = `${e.name}: ${e.message}`; }
+  return lastClip = info;
 }
+const clipSummary = c => c.error ? `Lesen fehlgeschlagen (${c.error})` : `${c.text.length} Zeichen, Formate: ${c.types.join(', ') || (c.text ? 'nur Text' : 'keine lesbaren')}`;
+// Testanzeige: was liegt gerade in der Zwischenablage?
+function clipSheet() {
+  sheet('Zwischenablage', (close, redraw) => {
+    const c = lastClip;
+    const probe = input('probe', { placeholder: 'Probe: lange drücken, „Einsetzen“' });
+    const result = dim();
+    probe.addEventListener('paste', e => {
+      const t = e.clipboardData;
+      result.textContent = `System-Einsetzen: ${t.getData('text/plain').length} Zeichen, Formate: ${[...t.types].join(', ') || 'keine'}`;
+    });
+    return [
+      btn('Jetzt lesen', async () => { await inspectClip(); redraw(); }, 'primary'),
+      c ? [dim(`Zuletzt gelesen ${c.at.toLocaleTimeString('de-DE')}: ${clipSummary(c)}`),
+        waiting?.sent && c.text === waiting.sent ? dim('Das ist noch die Eingabe an den Kurzbefehl, kein Ergebnis.') : null,
+        el('div', { className: 'preview' }, c.text.slice(0, 3000) || '(leer)')] : dim('Noch nicht gelesen.'),
+      probe, result,
+    ];
+  });
+}
+async function readClip() {
+  const c = await inspectClip(), t = c.text;
+  const problem = c.error ? `Einsetzen ging nicht (${c.error}). Bitte noch einmal tippen und „Einsetzen“ bestätigen.`
+    : !t.trim() ? `Kein lesbarer Text in der Zwischenablage (Formate: ${c.types.join(', ') || 'keine'}). Im Kurzbefehl bei „Modell verwenden“ die Ausgabe auf „Text“ stellen.`
+    : waiting && t === waiting.sent ? 'Der Kurzbefehl hat noch kein Ergebnis in die Zwischenablage gelegt.' : null;
+  if (!problem) return t;
+  dialog(problem, [['Schließen', ''], ['Ansehen', 'primary', clipSheet]]);
+  return null;
+}
+// Zeile mit dem letzten Leseergebnis und Zugang zur Testanzeige
+const clipLine = () => row(el('span', { className: 'grow dim' }, lastClip ? `Zwischenablage: ${clipSummary(lastClip)}` : 'Zwischenablage noch nicht gelesen'),
+  btn('Ansehen', clipSheet));
+
 async function runShortcut(place, text, extra = {}) {
   const k = chosen(place);
   if (!k) return say('Unter „Mehr“ ist kein Kurzbefehl eingetragen.');
@@ -644,18 +685,22 @@ function anon() {
   const maps = Go.get(Go.key('maps'), {}), old = Go.get(Go.key('map'), null);
   const saved = maps[d.id] || (old?.id === d.id ? old.map : null);
   const restored = el('div');
+  const copyAnon = async text => {
+    if (!await copy(text)) return;
+    delete maps[d.id]; Go.put(Go.key('maps'), Object.fromEntries([...Object.entries(maps), [d.id, a.map]].slice(-30)));
+    Go.render(); toast('Anonym kopiert');
+  };
   return [
     back(), h1('Anonymisieren'),
     row(el('div', { className: 'card warn grow' }, 'Bitte prüfen'), info('Unbekannte Namen und Orte findet die App nicht sicher. Wort antippen zum Anonymisieren, Platzhalter antippen zum Freigeben.')),
     AMBIGUOUS.some(w => a.text.split(/[^\p{L}]+/u).includes(w)) ? dim('Doppeldeutig, nicht ersetzt: ' + AMBIGUOUS.filter(w => a.text.split(/[^\p{L}]+/u).includes(w)).join(', ') + '. Antippen, falls gemeint.') : null,
     el('div', { className: 'preview' }, pieces),
+    row(btn('Alles kopieren', () => copyAnon(a.text), 'grow primary'), btn('Klartext kopieren', () => copy(d.text).then(ok => ok && toast('Klartext kopiert')), 'grow')),
     heading('Namen finden', 'Der Kurzbefehl sieht den Klartext. Deshalb dort das Modell „Auf dem Gerät“ wählen. Zurück in der App übernimmt „Einsetzen“ die Funde in deine Liste.'),
-    shortcutRow('terms', () => runShortcut('terms', d.text), tool('paste', 'Funde einsetzen', () => takeTerms(d), 'paste')),
+    shortcutRow('terms', () => runShortcut('terms', d.text), tool('paste', 'Funde einsetzen', async () => { await takeTerms(d); Go.render(); }, 'paste')),
+    clipLine(),
     seg(Object.keys(TASKS), run.task, t => { run.task = t; Go.render(); }),
-    btn('Anonymen Text kopieren', async () => {
-      if (await copy(out, 'Kopiert. In der Claude-App einfügen und die Antwort unten zurückholen.')) { delete maps[d.id]; Go.put(Go.key('maps'), Object.fromEntries([...Object.entries(maps), [d.id, a.map]].slice(-30))); Go.render(); }
-    }, 'primary'),
-    btn('Klartext kopieren', () => copy(d.text).then(ok => ok && toast('Klartext kopiert'))),
+    btn('Mit KI-Auftrag kopieren', () => copyAnon(out)),
     h2('Antwort der KI'),
     saved ? [
       answerBox('Antwort hier einfügen', value => btn('Namen zurücksetzen', () => {
@@ -714,8 +759,9 @@ function settingsView() {
     el('label', { className: 'card' }, el('span', { className: 'grow' }, 'Leitfrage anzeigen'),
       el('input', { type: 'checkbox', className: 'check', checked: s.prompt, onchange: e => set('prompt', e.target.checked) })),
     ...lockSettings(),
+    h2('Testen: Zwischenablage'), btn('Zwischenablage ansehen', clipSheet),
     ...shortcutSettings(),
-    heading('Anleitungen', 'Kurzbefehl anlegen (je Name einmal): In „Kurzbefehle“ auf +, den Namen genau wie oben vergeben. 1. Aktion „Modell verwenden“, Modell „Auf dem Gerät“, als Anfrage „Kurzbefehleingabe“. 2. Aktion „In die Zwischenablage kopieren“ mit der Antwort. Den Auftrag schickt GoJournal mit. Diktat verbessern: Namen als Kontakte mit phonetischem Vornamen anlegen und unter Einstellungen › Allgemein › Tastatur › Textersetzung Kürzel anlegen.'),
+    heading('Anleitungen', 'Kurzbefehl anlegen (je Name einmal): In „Kurzbefehle“ auf +, den Namen genau wie oben vergeben. 1. Aktion „Modell verwenden“, Modell „Auf dem Gerät“, als Anfrage „Kurzbefehleingabe“, Ausgabe „Text“. 2. Aktion „In die Zwischenablage kopieren“; dort muss „Antwort“ als Inhalt stehen. Den Auftrag schickt GoJournal mit. Diktat verbessern: Namen als Kontakte mit phonetischem Vornamen anlegen und unter Einstellungen › Allgemein › Tastatur › Textersetzung Kürzel anlegen.'),
   ];
 }
 function shortcutSettings() {
@@ -740,8 +786,8 @@ function shortcutSettings() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.8.0',
-  changelog: [['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.8.1',
+  changelog: [['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {}, days: {} }),
   testData: () => ({
     test: true,

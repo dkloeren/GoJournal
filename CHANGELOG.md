@@ -1,5 +1,10 @@
 # Changelog GoJournal
 
+## 0.8.1 (2027-01-01)
+- „Zwischenablage ist leer“ trotz Ergebnis: liest jetzt auch formatierten Text (HTML), nennt sonst Formate und Fehler
+- Testanzeige für die Zwischenablage (Anonymisieren und Mehr)
+- Anonymisieren: „Alles kopieren“ und „Klartext kopieren“ direkt unter dem Text
+
 ## 0.8.0 (2027-01-01)
 - Face-ID-Sperre per Passkey (unter Mehr einrichten): Sichtschutz ohne Verschlüsselung, Gnadenfrist 2 Minuten
 - Fehler aus 0.7.x behoben: gesprochenes „neue Zeile“, „neuer Stichpunkt“ und „neuer Absatz“ brachen die Übernahme ab
