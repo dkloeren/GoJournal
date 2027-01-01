@@ -1,5 +1,8 @@
 # Changelog GoJournal
 
+## 0.10.5 (2027-01-01)
+- Fehler aus 0.10.3 behoben: Die Kurzbefehleingabe war leer. Auftrag und Text gehen jetzt direkt mit (`input=text`) und liegen zusätzlich in der Zwischenablage
+
 ## 0.10.4 (2027-01-01)
 - Namenssuche schickt immer den JSON-Auftrag mit, auch wenn dort ein anderer Kurzbefehl gewählt ist
 - Anonymisieren › Finden: „Auftrag + Text kopieren“ für den Start von Hand und Anzeige, was der Kurzbefehl bekommt
