@@ -1,5 +1,8 @@
 # Changelog GoJournal
 
+## 0.14.1 (2027-01-02)
+- Homescreen-App: Lücke unter dem Menü behoben versucht, Statusleiste nicht mehr durchscheinend (wirkt evtl. erst nach neuem Hinzufügen zum Home-Bildschirm, vorher Backup exportieren)
+
 ## 0.14.0 (2027-01-02)
 - Während der Aufnahme wird „Speichern“ zu „Löschen“: entfernt die Markierung, sonst das Wort vor der Schreibmarke. Aktiv nur mit Markierung oder Schreibmarke im Text; „Rückgängig“ holt es zurück
 
