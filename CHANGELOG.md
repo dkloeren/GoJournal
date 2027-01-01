@@ -1,5 +1,13 @@
 # Changelog GoJournal
 
+## 0.7.0 (2027-01-01)
+- Knöpfe für Korrigieren, Speichern, KI, neue Zeile, Bindestrich-Punkt, Absatz und Aufnahme nur noch mit Symbolen
+- Ein Tipp in ein Textfeld markiert das Wort, Sprache ersetzt die Markierung; Tastatur nur über ihren Knopf
+- Knöpfe: alles markieren, kopieren, Zwischenablage einsetzen
+- Mehrere Kurzbefehle mit fester ID (K1, K2, …), je Stelle wählbar, mit eigenem Auftrag
+- Anonymisieren: Namen, Orte, Adressen und Begriffe per Kurzbefehl als JSON finden und in die Liste übernehmen, Klartext kopieren
+- Daten: nur neue Einstellungen ergänzt, ältere Stände und Exporte bleiben lesbar
+
 ## 0.6.0 (2027-01-01)
 - Aufnahme-Knopf groß unten, Umbruch-Tasten darüber, Schritte Korrigieren, Speichern, KI
 - Häufige Hörfehler bei neue Zeile, neuer Stichpunkt, neuer Abschnitt; im Stichpunkt wirkt neue Zeile wie Enter

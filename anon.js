@@ -126,3 +126,25 @@ function anonymize(text, list, extra, keep, seed) {
 // Platzhalter zurückersetzen, auch wenn die KI die Klammern weggelassen hat.
 const restore = (text, map) => Object.entries(map).reduce((t, [token, str]) =>
   t.replace(new RegExp(`\\\\?\\[?${token.slice(1, -1).replace('_', '\\\\?_')}\\\\?\\]?(?!\\d)`, 'g'), () => str), text);
+
+// Liest das JSON eines Sprachmodells großzügig: Codezäune, Vor- und Nachtext, typografische Anführungszeichen, deutsche oder englische Schlüssel.
+const TERM_KEYS = [[/^(namen?|personen?|persons?|people|names?)/, 'Name'], [/^(ort|places?|locations?)/, 'Ort'], [/^(adress|address)/, 'Adresse'], [/^(begriff|terms?|organi|firmen|vereine|sonstig)/, 'Begriff']];
+function parseTerms(raw) {
+  const cut = raw.slice(Math.max(0, raw.search(/[[{]/)), Math.max(raw.lastIndexOf('}'), raw.lastIndexOf(']')) + 1);
+  const tidy = s => s.replace(/,\s*([}\]])/g, '$1');
+  let data;
+  for (const s of [cut, tidy(cut), tidy(cut.replace(/[“”„«»]/g, '"'))]) { try { data = JSON.parse(s); break; } catch { /* nächster Versuch */ } }
+  if (!data || typeof data !== 'object') return null;
+  const out = [];
+  const kindOf = key => TERM_KEYS.find(([re]) => re.test(String(key).toLowerCase()))?.[1];
+  const walk = (v, kind) => {
+    if (typeof v === 'string') { const term = v.trim(); if (term.length > 1) out.push({ term, kind: kind || 'Begriff' }); return; }
+    if (Array.isArray(v)) return v.forEach(x => walk(x, kind));
+    if (!v || typeof v !== 'object') return;
+    const one = v.term ?? v.text ?? v.wert ?? v.value ?? (typeof v.name === 'string' ? v.name : undefined);
+    if (typeof one === 'string') return walk(one, kindOf(v.kind ?? v.art ?? v.type ?? v.typ ?? '') || kind || (v.name === one ? 'Name' : undefined));
+    for (const [k, x] of Object.entries(v)) walk(x, kindOf(k) || kind);
+  };
+  walk(data);
+  return out;
+}
