@@ -1,5 +1,11 @@
 # Changelog GoJournal
 
+## 0.13.0 (2027-01-01)
+- Anonymisieren auf einen Bildschirm reduziert: Text, Kurzbefehl, „Neue Wörter“, „Externe KI“, „Anonym kopieren“
+- Wörter antippen oder über mehrere ziehen (z. B. Vor- und Nachname als ein Eintrag)
+- „Neue Wörter“: Liste des Sprachmodells gesammelt übernehmen, per Knopf oder Einsetzfeld
+- Diktat: Speichern links, Mikrofon in der Mitte, Bearbeiten-Stift rechts
+
 ## 0.12.0 (2027-01-01)
 - Länger gedrückte Knöpfe lösen wieder aus; nur echtes Verschieben wird nicht als Tipp gewertet
 - Sichtbare Rückmeldung beim Drücken, größere Umschalter
