@@ -9,7 +9,7 @@ const setDraft = d => Go.put(Go.key('draft'), d);
 const settings = () => ({ vault: '', folder: 'Journal', shortcut: 'GoJournal Korrektur', prompt: false, ...Go.db.settings });
 // Kurzbefehle: Liste mit fester ID, je Stelle wählbar. {namen} im Auftrag wird durch die Liste ersetzt.
 const CORRECT = 'Korrigiere nur Hörfehler, Rechtschreibung und Zeichensetzung in diesem diktierten Journaltext. Ändere weder Inhalt noch Stil. Richtige Schreibweisen von Namen und Begriffen: {namen}. Gib nur den korrigierten Text zurück.';
-const FIND = 'Finde im folgenden Text alle Personennamen, Orte, Adressen und identifizierenden Begriffe (z. B. Firmen, Vereine). Antworte nur mit JSON in genau dieser Form: {"namen":[],"orte":[],"adressen":[],"begriffe":[]}. Schreibe jeden Eintrag exakt so wie im Text.';
+const FIND = 'Finde im folgenden Text alle Personennamen, Orte, Adressen und identifizierenden Begriffe (z. B. Firmen, Vereine). Antworte nur mit JSON in genau dieser Form: {"namen":[],"orte":[],"adressen":[],"daten":[],"zahlen":[],"begriffe":[]}. Unter "daten" stehen Datumsangaben. Schreibe jeden Eintrag exakt so wie im Text.';
 const shortcuts = () => Go.db.settings.shortcuts || [
   { id: 'K1', name: settings().shortcut, task: CORRECT, input: true }, { id: 'K2', name: 'GoJournal Begriffe', task: FIND, input: true }];
 const PLACES = { write: 'K1', fix: 'K1', terms: 'K2' };
@@ -510,9 +510,9 @@ async function takeTerms(d) {
   const raw = await readClip();
   if (raw === null) return;
   const found = parseTerms(raw);
-  if (!found) return say('Darin steckt kein lesbares JSON. Erwartet wird {"namen":[],"orte":[],"adressen":[],"begriffe":[]}.');
+  if (!found) return say('Darin steckt kein lesbares JSON. Erwartet wird {"namen":[],"orte":[],"adressen":[],"daten":[],"zahlen":[],"begriffe":[]}.');
   done();
-  const known = new Set(Go.db.list.map(e => e.term.toLowerCase())), text = d.text.toLowerCase();
+  const known = new Set([...Go.db.list.flatMap(e => [e.term, ...(e.aliases || [])]), ...run.extra.map(e => e.term)].map(t => t.toLowerCase())), text = d.text.toLowerCase();
   const fresh = found.filter(f => {
     const t = f.term.toLowerCase();
     if (!text.includes(t) || known.has(t) || (f.kind === 'Begriff' && SAFE.has(t))) return false;
@@ -520,7 +520,11 @@ async function takeTerms(d) {
   });
   fresh.forEach(f => run.keep.delete(f.term.toLowerCase()));
   if (!fresh.length) return toast('Nichts Neues gefunden');
-  Go.change(`${fresh.length} neu in der Liste`, () => { Go.db.list.push(...fresh.map(f => ({ id: uid(), term: f.term, kind: f.kind, aliases: [] }))); });
+  const numbers = fresh.filter(f => f.kind === 'Zahl'), stored = fresh.filter(f => f.kind !== 'Zahl');
+  run.extra.push(...numbers); // Zahlen kommen nicht in die Liste
+  const note = [stored.length && `${stored.length} neu in der Liste`, numbers.length && `${numbers.length} Zahl(en) nur hier ersetzt`].filter(Boolean).join(', ');
+  if (!stored.length) { Go.render(); return toast(note); }
+  Go.change(note, () => { Go.db.list.push(...stored.map(f => ({ id: uid(), term: f.term, kind: f.kind, aliases: [] }))); });
 }
 
 const TASKS = {
@@ -542,7 +546,9 @@ function anon() {
     : el('span', { className: 'token', title: p.str, onclick: () => ask(`${p.token} steht für „${p.str}“. Diesmal im Klartext lassen?`, () => { run.keep.add(p.str.toLowerCase()); Go.render(); }) }, p.token));
   const head = TASKS[run.task];
   const out = head ? `${head} Platzhalter in eckigen Klammern (z. B. [PERSON_123]) unverändert übernehmen.\n\n${a.text}` : a.text;
-  const saved = Go.get(Go.key('map'), null);
+  // Zuordnung je Eintrag, damit auch spätere Antworten noch zurückübersetzt werden (map: Stand bis 0.7.0)
+  const maps = Go.get(Go.key('maps'), {}), old = Go.get(Go.key('map'), null);
+  const saved = maps[d.id] || (old?.id === d.id ? old.map : null);
   const restored = el('div');
   return [
     back(), h1('Anonymisieren'),
@@ -553,14 +559,14 @@ function anon() {
     shortcutRow('terms', () => runShortcut('terms', d.text), tool('paste', 'Funde einsetzen', () => takeTerms(d), 'paste')),
     seg(Object.keys(TASKS), run.task, t => { run.task = t; Go.render(); }),
     btn('Anonymen Text kopieren', async () => {
-      if (await copy(out, 'Kopiert. In der Claude-App einfügen und die Antwort unten zurückholen.')) Go.put(Go.key('map'), { id: d.id, map: a.map });
+      if (await copy(out, 'Kopiert. In der Claude-App einfügen und die Antwort unten zurückholen.')) { delete maps[d.id]; Go.put(Go.key('maps'), Object.fromEntries([...Object.entries(maps), [d.id, a.map]].slice(-30))); Go.render(); }
     }, 'primary'),
     btn('Klartext kopieren', () => copy(d.text).then(ok => ok && toast('Klartext kopiert'))),
     h2('Antwort der KI'),
-    saved?.id === d.id ? [
+    saved ? [
       answerBox('Antwort hier einfügen', value => btn('Namen zurücksetzen', () => {
         if (!value()) return;
-        const result = restore(value(), saved.map);
+        const result = restore(value(), saved);
         restored.replaceChildren(el('div', { className: 'form' }, el('div', { className: 'preview' }, result),
           btn('An den Eintrag anhängen', () => { d.text = `${d.text.trim()}\n\n### KI (${run.task})\n${result}`; delete d.sentAt; run = null; setDraft(d); open(null); }, 'primary'),
           btn('Kopieren', () => copy(result, 'Kopiert.'))));
@@ -588,15 +594,16 @@ function listView() {
     h1('Eintrag'), actionbar(ibtn('back', 'Zurück zur Liste', () => open(null))),
     form([
       field('Richtige Schreibweise', input('term', { value: e.term, required: true })),
-      field('Art', select('kind', Object.keys(KINDS), e.kind)),
+      field('Art', select('kind', STORED_KINDS, e.kind)),
       field('Typische Hörfehler (mit Komma)', input('aliases', { value: (e.aliases || []).join(', '), autocapitalize: 'off' })),
     ], 'Speichern', v => { Object.assign(e, { term: v.term, kind: v.kind, aliases: v.aliases.split(',').map(s => s.trim()).filter(Boolean) }); Go.save(); open(null); }),
     btn('Löschen', () => Go.change('Eintrag gelöscht', () => { Go.db.list = Go.db.list.filter(x => x.id !== e.id); Go.open = null; }), 'danger'),
   ];
   return [
     row(el('h1', { className: 'grow' }, 'Liste'), info(`Deine Namen, Orte, Adressen und Begriffe. Fest eingebaut sind außerdem ${STD_TERMS.length} Kletterbegriffe (bleiben stehen), ${STD_PLACES.length} Orte und ${STD_NAMES.length} Vornamen (werden ersetzt).`)),
-    form([row(el('div', { className: 'grow' }, input('term', { placeholder: 'Neuer Eintrag', required: true })), select('kind', Object.keys(KINDS)))], 'Hinzufügen',
-      v => { Go.db.list.push({ id: uid(), term: v.term, kind: v.kind, aliases: [] }); Go.save(); Go.render(); }),
+    form([row(el('div', { className: 'grow' }, input('term', { placeholder: 'Neuer Eintrag', required: true })), select('kind', STORED_KINDS))], 'Hinzufügen',
+      v => { if (Go.db.list.some(x => x.term.toLowerCase() === v.term.toLowerCase())) return toast('Steht schon in der Liste');
+        Go.db.list.push({ id: uid(), term: v.term, kind: v.kind, aliases: [] }); Go.save(); Go.render(); }),
     [...Go.db.list].sort((a, b) => a.term.localeCompare(b.term, 'de')).map(x => card(x.term, [x.kind, ...(x.aliases || [])].join(' · '), () => open(x.id), dim('›'))),
   ];
 }
@@ -638,8 +645,8 @@ function shortcutSettings() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.7.0',
-  changelog: [['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.7.1',
+  changelog: [['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {}, days: {} }),
   testData: () => ({
     test: true,

@@ -1,6 +1,7 @@
 'use strict';
 // Reine Textlogik: Korrekturvorschläge und Anonymisierung. Alles lokal.
-const KINDS = { Name: 'PERSON', Ort: 'ORT', Adresse: 'ADRESSE', Begriff: 'BEGRIFF' };
+const KINDS = { Name: 'PERSON', Ort: 'ORT', Adresse: 'ADRESSE', Begriff: 'BEGRIFF', Datum: 'DATUM', Zahl: 'ZAHL' };
+const STORED_KINDS = Object.keys(KINDS).filter(k => k !== 'Zahl'); // Zahlen gelten nur für den Durchlauf
 const MONTHS = 'Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember';
 const FIRST_NAMES = ('Alexander Andreas Anja Anna Anne Antonia Ben Benjamin Bernd Birgit Carina Carolin Christian Christina Christoph ' +
   'Claudia Daniel Daniela David Dennis Dirk Dominik Elena Elias Elisabeth Emil Emilia Emma Eva Fabian Felix Finn Florian Frank ' +
@@ -128,7 +129,7 @@ const restore = (text, map) => Object.entries(map).reduce((t, [token, str]) =>
   t.replace(new RegExp(`\\\\?\\[?${token.slice(1, -1).replace('_', '\\\\?_')}\\\\?\\]?(?!\\d)`, 'g'), () => str), text);
 
 // Liest das JSON eines Sprachmodells großzügig: Codezäune, Vor- und Nachtext, typografische Anführungszeichen, deutsche oder englische Schlüssel.
-const TERM_KEYS = [[/^(namen?|personen?|persons?|people|names?)/, 'Name'], [/^(ort|places?|locations?)/, 'Ort'], [/^(adress|address)/, 'Adresse'], [/^(begriff|terms?|organi|firmen|vereine|sonstig)/, 'Begriff']];
+const TERM_KEYS = [[/^(namen?|personen?|persons?|people|names?)/, 'Name'], [/^(ort|places?|locations?)/, 'Ort'], [/^(adress|address)/, 'Adresse'], [/^(begriff|terms?|organi|firmen|vereine|sonstig)/, 'Begriff'], [/^(daten$|datum|dates?)/, 'Datum'], [/^(zahl|nummer|numbers?)/, 'Zahl']];
 function parseTerms(raw) {
   const cut = raw.slice(Math.max(0, raw.search(/[[{]/)), Math.max(raw.lastIndexOf('}'), raw.lastIndexOf(']')) + 1);
   const tidy = s => s.replace(/,\s*([}\]])/g, '$1');
@@ -138,7 +139,11 @@ function parseTerms(raw) {
   const out = [];
   const kindOf = key => TERM_KEYS.find(([re]) => re.test(String(key).toLowerCase()))?.[1];
   const walk = (v, kind) => {
-    if (typeof v === 'string') { const term = v.trim(); if (term.length > 1) out.push({ term, kind: kind || 'Begriff' }); return; }
+    if (typeof v === 'string' || typeof v === 'number') {
+      const term = String(v).trim(), digits = /^[\d\s.,:+/-]+$/.test(term) && kind !== 'Datum';
+      if (term.length > 1) out.push({ term, kind: digits ? 'Zahl' : kind || 'Begriff' });
+      return;
+    }
     if (Array.isArray(v)) return v.forEach(x => walk(x, kind));
     if (!v || typeof v !== 'object') return;
     const one = v.term ?? v.text ?? v.wert ?? v.value ?? (typeof v.name === 'string' ? v.name : undefined);

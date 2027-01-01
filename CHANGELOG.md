@@ -1,5 +1,10 @@
 # Changelog GoJournal
 
+## 0.7.1 (2027-01-01)
+- Begriffe-Kurzbefehl liefert auch Daten und Zahlen; Daten kommen in die Liste, Zahlen werden nur im aktuellen Durchlauf ersetzt
+- Keine doppelten Einträge (auch nicht über bekannte Hörfehler)
+- Zuordnung Platzhalter zu Klartext wird je Eintrag gespeichert (die letzten 30)
+
 ## 0.7.0 (2027-01-01)
 - Knöpfe für Korrigieren, Speichern, KI, neue Zeile, Bindestrich-Punkt, Absatz und Aufnahme nur noch mit Symbolen
 - Ein Tipp in ein Textfeld markiert das Wort, Sprache ersetzt die Markierung; Tastatur nur über ihren Knopf
