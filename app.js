@@ -60,9 +60,32 @@ function addSpoken(id, text) {
   const d = draft();
   if (!text || d.id !== id) return;
   const ta = document.querySelector('textarea.journal');
-  if (ta) { ta.value = join(ta.value, text); ta.dispatchEvent(new Event('input')); ta.scrollTop = ta.scrollHeight; }
+  if (ta) insertAtCursor(ta, (before, after) => [before, join(before, text).slice(before.length) + (/^\S/.test(after) ? ' ' : '')]);
   else { d.text = join(d.text, text); delete d.sentAt; setDraft(d); }
 }
+
+// Fügt an der Schreibmarke ein (ohne Antippen des Textes ist das das Ende). make liefert [Text davor, Einschub].
+function insertAtCursor(ta, make) {
+  const atEnd = ta.selectionEnd === ta.value.length;
+  const after = ta.value.slice(ta.selectionEnd);
+  const [before, piece] = make(ta.value.slice(0, ta.selectionStart), after);
+  ta.value = before + piece + (/[\n ]$/.test(piece) ? after.replace(/^[ \t]+/, '') : after);
+  ta.selectionStart = ta.selectionEnd = before.length + piece.length;
+  ta.dispatchEvent(new Event('input'));
+  if (atEnd) ta.scrollTop = ta.scrollHeight;
+}
+
+const BREAKS = [
+  ['↵ Zeile', before => [before.replace(/[ \t]+$/, ''), '\n']],
+  ['• Punkt', before => { const b = before.replace(/[ \t]+$/, ''); return [b, (!b || b.endsWith('\n') ? '' : '\n') + '- ']; }],
+  ['¶ Absatz', before => { const b = before.replace(/(^|\n)- *$/, '').replace(/\s+$/, '');
+    return [b, b ? '\n\n' : '']; }], // ein leerer Stichpunkt fällt dabei weg
+];
+const breakBar = () => el('div', { className: 'breaks' }, BREAKS.map(([label, make]) => el('button', {
+  type: 'button', className: 'btn',
+  onmousedown: e => e.preventDefault(), // Schreibmarke und Tastatur bleiben, wie sie sind
+  onclick: () => { mic?.flush(); insertAtCursor(document.querySelector('textarea.journal'), make); },
+}, label)));
 
 function toggleMic(d) {
   if (mic) { mic.stopping ? mic.end() : mic.stop(); return; }
@@ -72,31 +95,39 @@ function toggleMic(d) {
   setDraft(d);
   if (navigator.audioSession) navigator.audioSession.type = 'auto';
   const m = mic = { live: 'Ich höre zu …', stopping: false };
-  let r, pending = '', silent = 0;
+  let r, pending = '', silent = 0, open = [], taken = [];
   m.end = (note = '') => {
     if (mic !== m) return;
     clearTimeout(m.timer); addSpoken(d.id, pending); pending = '';
     mic = null; micNote = note; r.onresult = r.onend = r.onerror = null; r.abort(); paintMic();
+  };
+  // Vor einem Umbruch das schon Gehörte übernehmen und merken, damit es nicht doppelt ankommt.
+  m.flush = () => {
+    addSpoken(d.id, pending); pending = '';
+    open.forEach(([i, words]) => { taken[i] = words; });
+    open = []; m.live = 'Ich höre zu …'; paintMic();
   };
   m.stop = () => {
     m.stopping = true; r.stop(); paintMic();
     m.timer = setTimeout(m.end, 5000); // falls Safari das Ende nie meldet
   };
   const listen = () => {
-    r = new SR();
+    r = new SR(); open = []; taken = [];
     Object.assign(r, { lang: 'de-DE', continuous: true, interimResults: true });
     r.onresult = e => {
-      silent = 0; pending = '';
+      silent = 0; pending = ''; open = [];
       for (let i = e.resultIndex; i < e.results.length; i++) {
-        const t = e.results[i][0].transcript;
-        e.results[i].isFinal ? addSpoken(d.id, t) : pending += t;
+        const words = e.results[i][0].transcript.trim().split(/\s+/);
+        const t = words.slice(taken[i] || 0).join(' ');
+        if (e.results[i].isFinal) addSpoken(d.id, t);
+        else { pending = join(pending, t); open.push([i, words.length]); }
       }
       m.live = pending || 'Ich höre zu …'; paintMic();
     };
     r.onerror = e => { if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(e.error)) m.end(failed); };
     // Safari beendet nach Sprechpausen selbst; dann neu starten, aber nicht endlos.
     r.onend = () => {
-      addSpoken(d.id, pending); pending = '';
+      addSpoken(d.id, pending); pending = ''; open = [];
       if (m.stopping) m.end();
       else if (++silent > 4) m.end('Aufnahme nach längerer Stille beendet.');
       else try { listen(); } catch { m.end('Aufnahme beendet. Zum Weitersprechen erneut tippen.'); }
@@ -110,7 +141,7 @@ function toggleMic(d) {
 // Während der Aufnahme stoppt jeder andere Knopf zuerst das Mikrofon, damit kein Text verloren geht.
 document.addEventListener('click', e => {
   const b = e.target.closest('button');
-  if (!mic || !b || b.id === 'mic' || b.closest('dialog')) return;
+  if (!mic || !b || b.id === 'mic' || b.closest('dialog, .breaks')) return;
   e.preventDefault(); e.stopPropagation();
   if (!mic.stopping) mic.stop();
   micNote = 'Aufnahme wird beendet. Danach bitte noch einmal tippen.';
@@ -129,7 +160,7 @@ function write() {
     window.GO_ARTIFACT ? dim('Zum Diktieren das 🎤 der Tastatur benutzen. Den Aufnahme-Knopf gibt es nur in der PWA.')
       : [el('button', { type: 'button', id: 'mic', className: 'btn mic', onclick: () => { micNote = ''; toggleMic(d); } }, micLabel()),
         el('div', { id: 'micinfo', className: 'dim', role: 'status' }, mic?.live || micNote)],
-    text,
+    breakBar(), text,
     h2('1 · Korrigieren'),
     btn('Mit meiner Liste prüfen', need(() => open('fix')), 'primary'),
     h2('2 · Speichern'),
@@ -276,8 +307,8 @@ function settingsView() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.2.0',
-  changelog: [['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.3.0',
+  changelog: [['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {} }),
   testData: () => ({
     test: true,

@@ -1,5 +1,9 @@
 # Changelog GoJournal
 
+## 0.3.0 (2027-01-01)
+- Tab-Leiste unten schmal, nur noch Icons
+- Knöpfe „Zeile“, „Punkt“ und „Absatz“ fügen an der Schreibmarke ein, auch während der Aufnahme
+
 ## 0.2.0 (2027-01-01)
 - Großer Aufnahme-Knopf: Spracherkennung starten und stoppen, deutlich sichtbar, Text erscheint beim Sprechen
 
