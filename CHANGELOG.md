@@ -1,5 +1,11 @@
 # Changelog GoJournal
 
+## 0.10.0 (2027-01-01)
+- Anonymisieren: großer, scrollbarer Text; „Anonym kopieren“ unten fest; darunter Finden, Wörter, KI
+- Eine Liste für Korrektur und Anonymisieren, je Eintrag „anonymisieren“ an oder aus
+- Liste: ein Feld zum Suchen und Eintragen, die Art antippen fügt hinzu
+- Daten: Einträge ohne eigene Wahl gelten bei Name, Ort, Adresse, Datum als „ersetzen“, bei Begriff als „nur korrigieren“
+
 ## 0.9.0 (2027-01-01)
 - Neuer Eintrag und Öffnen eines Eintrags fragen nach, wenn der Text noch nicht gespeichert ist
 - Verworfene und überschriebene Fassungen (die letzten 10) unter „Einträge“ zurückholbar

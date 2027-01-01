@@ -2,6 +2,8 @@
 // Reine Textlogik: Korrekturvorschläge und Anonymisierung. Alles lokal.
 const KINDS = { Name: 'PERSON', Ort: 'ORT', Adresse: 'ADRESSE', Begriff: 'BEGRIFF', Datum: 'DATUM', Zahl: 'ZAHL' };
 const STORED_KINDS = Object.keys(KINDS).filter(k => k !== 'Zahl'); // Zahlen gelten nur für den Durchlauf
+// Eine Liste für Korrektur und Anonymisieren. Ohne eigene Wahl werden Begriffe nur korrigiert, alles andere auch ersetzt.
+const isAnon = e => e.anon ?? e.kind !== 'Begriff';
 const MONTHS = 'Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember';
 const FIRST_NAMES = ('Alexander Andreas Anja Anna Anne Antonia Ben Benjamin Bernd Birgit Carina Carolin Christian Christina Christoph ' +
   'Claudia Daniel Daniela David Dennis Dirk Dominik Elena Elias Elisabeth Emil Emilia Emma Eva Fabian Felix Finn Florian Frank ' +

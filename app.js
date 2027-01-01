@@ -19,7 +19,11 @@ let run = null;      // aktueller Anonymisierungs-Durchlauf
 let skipped = [];    // in dieser Sitzung abgelehnte Vorschläge
 const open = v => { Go.open = v; Go.render(); };
 const back = () => actionbar(ibtn('back', 'Zurück zum Diktat', () => { run = null; open(null); }));
-document.head.append(el('style', {}, `textarea { font:inherit; color:inherit; } textarea.journal { font-size:16px; font-weight:400; flex:1 0 22dvh; min-height:22dvh; } #micinfo:empty { display:none; } #toast { bottom:calc(270px + env(safe-area-inset-bottom)); }
+document.head.append(el('style', {}, `.preview.anon { flex:1 0 40dvh; max-height:52dvh; overflow-y:auto; font-size:18px; }
+.seg.three { grid-template-columns:repeat(3,1fr); }
+.seg.kinds { grid-template-columns:repeat(5,1fr); }
+.seg.three button, .seg.kinds button { min-height:44px; color:var(--text); }
+textarea { font:inherit; color:inherit; } textarea.journal { font-size:16px; font-weight:400; flex:1 0 22dvh; min-height:22dvh; } #micinfo:empty { display:none; } #toast { bottom:calc(270px + env(safe-area-inset-bottom)); }
 .btn.mic .icon { width:44px; height:44px; }
 #dock { flex-direction:column; gap:6px; }
 #dock[hidden], #edit[hidden] { display:none; }
@@ -646,7 +650,7 @@ function fix() {
     d.text = replaceWord(d.text, h.heard, h.term); delete d.sentAt; setDraft(d);
     const heard = h.heard.toLowerCase();
     if (Go.db.list.includes(h.entry)) h.entry.aliases = [...new Set([...(h.entry.aliases || []), heard])]; // merkt sich den Hörfehler
-    else Go.db.list.push({ id: uid(), term: h.term, kind: 'Begriff', aliases: [heard] });
+    else Go.db.list.push({ id: uid(), term: h.term, kind: 'Begriff', aliases: [heard], anon: false });
     Go.save(); Go.render();
   };
   return [
@@ -690,12 +694,15 @@ async function takeTerms(d) {
     return known.add(t);
   });
   fresh.forEach(f => run.keep.delete(f.term.toLowerCase()));
-  if (!fresh.length) return toast('Nichts Neues gefunden');
+  const names = new Set(found.map(f => f.term.toLowerCase()));
+  const wake = Go.db.list.filter(e => e.anon === undefined && !isAnon(e) && names.has(e.term.toLowerCase()));
+  if (wake.length) { wake.forEach(e => { e.anon = true; }); Go.save(); }
+  if (!fresh.length) return toast(wake.length ? `${wake.length} werden jetzt ersetzt` : 'Nichts Neues gefunden');
   const numbers = fresh.filter(f => f.kind === 'Zahl'), stored = fresh.filter(f => f.kind !== 'Zahl');
   run.extra.push(...numbers); // Zahlen kommen nicht in die Liste
   const note = [stored.length && `${stored.length} neu in der Liste`, numbers.length && `${numbers.length} Zahl(en) nur hier ersetzt`].filter(Boolean).join(', ');
   if (!stored.length) { Go.render(); return toast(note); }
-  Go.change(note, () => { Go.db.list.push(...stored.map(f => ({ id: uid(), term: f.term, kind: f.kind, aliases: [] }))); });
+  Go.change(note, () => { Go.db.list.push(...stored.map(f => ({ id: uid(), term: f.term, kind: f.kind, aliases: [], anon: true }))); });
 }
 
 const TASKS = {
@@ -705,13 +712,18 @@ const TASKS = {
 };
 function anon() {
   const d = draft();
-  const a = anonymize(d.text, Go.db.list, run.extra, run.keep, run.seed);
-  const mark = word => dialog(`„${word}“ anonymisieren und in die Liste aufnehmen als …`,
-    [...['Name', 'Ort', 'Begriff'].map(kind => [kind, 'primary', () => {
-      run.keep.delete(word.toLowerCase());
-      if (!Go.db.list.some(e => e.term.toLowerCase() === word.toLowerCase())) { Go.db.list.push({ id: uid(), term: word, kind, aliases: [] }); Go.save(); }
-      Go.render();
-    }]), ['✕', '']]);
+  // Ausgeschaltete Einträge bleiben stehen, auch wenn die App sie sonst selbst erkennen würde.
+  const keepAll = new Set([...run.keep, ...Go.db.list.filter(e => !isAnon(e)).map(e => e.term.toLowerCase())]);
+  const a = anonymize(d.text, Go.db.list.filter(isAnon), run.extra, keepAll, run.seed);
+  const entryFor = word => Go.db.list.find(e => e.term.toLowerCase() === word.toLowerCase());
+  const replaceNow = (word, kind) => {
+    run.keep.delete(word.toLowerCase());
+    const e = entryFor(word);
+    if (e) e.anon = true; else Go.db.list.push({ id: uid(), term: word, kind, aliases: [], anon: true });
+    Go.save(); Go.render();
+  };
+  const mark = word => entryFor(word) ? replaceNow(word) : dialog(`„${word}“ ersetzen und in die Liste aufnehmen als …`,
+    [...['Name', 'Ort', 'Begriff'].map(kind => [kind, 'primary', () => replaceNow(word, kind)]), ['Abbrechen', '']]);
   const pieces = a.parts.map(p => isText(p)
     ? p.split(/([\p{L}\p{N}-]+)/u).map((s, i) => i % 2 ? el('span', { className: 'word-tap', onclick: () => mark(s) }, s) : s)
     : el('span', { className: 'token', title: p.str, onclick: () => ask(`${p.token} steht für „${p.str}“. Diesmal im Klartext lassen?`, () => { run.keep.add(p.str.toLowerCase()); Go.render(); }) }, p.token));
@@ -720,35 +732,62 @@ function anon() {
   // Zuordnung je Eintrag, damit auch spätere Antworten noch zurückübersetzt werden (map: Stand bis 0.7.0)
   const maps = Go.get(Go.key('maps'), {}), old = Go.get(Go.key('map'), null);
   const saved = maps[d.id] || (old?.id === d.id ? old.map : null);
-  const restored = el('div');
   const copyAnon = async text => {
     if (!await copy(text)) return;
     delete maps[d.id]; Go.put(Go.key('maps'), Object.fromEntries([...Object.entries(maps), [d.id, a.map]].slice(-30)));
     Go.render(); toast('Anonym kopiert');
   };
-  return [
-    back(), h1('Anonymisieren'),
-    row(el('div', { className: 'card warn grow' }, 'Bitte prüfen'), info('Unbekannte Namen und Orte findet die App nicht sicher. Wort antippen zum Anonymisieren, Platzhalter antippen zum Freigeben.')),
-    AMBIGUOUS.some(w => a.text.split(/[^\p{L}]+/u).includes(w)) ? dim('Doppeldeutig, nicht ersetzt: ' + AMBIGUOUS.filter(w => a.text.split(/[^\p{L}]+/u).includes(w)).join(', ') + '. Antippen, falls gemeint.') : null,
-    el('div', { className: 'preview' }, pieces),
-    row(btn('Alles kopieren', () => copyAnon(a.text), 'grow primary'), btn('Klartext kopieren', () => copy(d.text).then(ok => ok && toast('Klartext kopiert')), 'grow')),
-    heading('Namen finden', 'Der Kurzbefehl sieht den Klartext. Deshalb dort das Modell „Auf dem Gerät“ wählen. Zurück in der App übernimmt „Einsetzen“ die Funde in deine Liste.'),
+  const view = el('div', { className: 'preview anon', onscroll: e => { run.scroll = e.target.scrollTop; } }, pieces);
+  setTimeout(() => { view.scrollTop = run?.scroll || 0; });
+  const unclear = AMBIGUOUS.filter(w => a.text.split(/[^\p{L}]+/u).includes(w));
+
+  const find = () => [
+    heading('Namen per Kurzbefehl finden', 'Blitz startet den Kurzbefehl. Er sieht den Klartext, deshalb dort das Modell „Auf dem Gerät“ wählen. Zurück in der App übernimmt „Einsetzen“ die Funde in deine Liste.'),
     shortcutRow('terms', () => runShortcut('terms', d.text), tool('paste', 'Funde einsetzen', async () => { await takeTerms(d); Go.render(); }, 'paste')),
     clipLine(),
-    seg(Object.keys(TASKS), run.task, t => { run.task = t; Go.render(); }),
-    btn('Mit KI-Auftrag kopieren', () => copyAnon(out)),
-    h2('Antwort der KI'),
-    saved ? [
-      answerBox('Antwort hier einfügen', value => btn('Namen zurücksetzen', () => {
-        if (!value()) return;
-        const result = restore(value(), saved);
-        restored.replaceChildren(el('div', { className: 'form' }, el('div', { className: 'preview' }, result),
-          btn('An den Eintrag anhängen', () => { d.text = `${d.text.trim()}\n\n### KI (${run.task})\n${result}`; delete d.sentAt; run = null; setDraft(d); open(null); }, 'primary'),
-          btn('Kopieren', () => copy(result, 'Kopiert.'))));
-      })), restored,
-    ] : dim('Erst den anonymen Text kopieren. Die Zuordnung bleibt auf dem Gerät.'),
+  ];
+  const words = () => {
+    const text = d.text.toLowerCase();
+    const here = Go.db.list.filter(e => [e.term, ...(e.aliases || [])].some(t => text.includes(t.toLowerCase())));
+    return [
+      dim(here.length ? 'Listeneinträge in diesem Text. Haken = wird ersetzt.' : 'Noch kein Listeneintrag in diesem Text. Wort oben antippen.'),
+      here.map(e => el('label', { className: 'card' }, el('span', { className: 'grow' }, e.term, dim(e.kind)), anonSwitch(e))),
+      btn('Ganze Liste bearbeiten', () => { listReturn = true; Go.go('list'); }),
+    ];
+  };
+  const ai = () => {
+    const restored = el('div');
+    return [
+      seg(Object.keys(TASKS), run.task, t => { run.task = t; Go.render(); }),
+      row(btn('Mit Auftrag kopieren', () => copyAnon(out), 'grow'), btn('Klartext kopieren', () => copy(d.text).then(ok => ok && toast('Klartext kopiert')), 'grow')),
+      h2('Antwort der KI'),
+      saved ? [
+        answerBox('Antwort hier einfügen', value => btn('Namen zurücksetzen', () => {
+          if (!value()) return;
+          const result = restore(value(), saved);
+          restored.replaceChildren(el('div', { className: 'form' }, el('div', { className: 'preview' }, result),
+            btn('An den Eintrag anhängen', () => { d.text = `${d.text.trim()}\n\n### KI (${run.task})\n${result}`; delete d.sentAt; run = null; setDraft(d); open(null); }, 'primary'),
+            btn('Kopieren', () => copy(result, 'Kopiert.'))));
+        })), restored,
+      ] : dim('Erst den anonymen Text kopieren. Die Zuordnung bleibt auf dem Gerät.'),
+    ];
+  };
+  const parts = { Finden: find, Wörter: words, KI: ai };
+  const tabs = seg(Object.keys(parts), run.part || 'Finden', p => { run.part = p; Go.render(); });
+  tabs.classList.add('three');
+  return [
+    actionbar(ibtn('back', 'Zurück zum Diktat', () => { run = null; open(null); }), btn('Anonym kopieren', () => copyAnon(a.text), 'grow primary')),
+    row(el('h1', { className: 'grow' }, 'Anonymisieren'), info('Bitte prüfen: Unbekannte Namen und Orte findet die App nicht sicher. Wort antippen, um es zu ersetzen. Platzhalter antippen, um ihn wieder im Klartext zu zeigen.')),
+    view,
+    dim('Bitte prüfen: Wort antippen ersetzt es, Platzhalter antippen zeigt es.'),
+    unclear.length ? dim('Doppeldeutig, nicht ersetzt: ' + unclear.join(', ')) : null,
+    tabs,
+    parts[run.part || 'Finden'](),
   ];
 }
+// Schalter „anonymisieren“ eines Listeneintrags
+const anonSwitch = e => el('input', { type: 'checkbox', className: 'check', 'aria-label': `${e.term} anonymisieren`, checked: isAnon(e),
+  onclick: ev => ev.stopPropagation(), onchange: ev => { e.anon = ev.target.checked; run?.keep.delete(e.term.toLowerCase()); Go.save(); Go.render(); } });
 
 function entries() {
   const box = el('div', { className: 'form' });
@@ -767,6 +806,7 @@ function entries() {
       () => replaceDraft({ id: uid(), date: x.date, title: x.title, text: x.text })))] : null];
 }
 
+let listReturn = false; // von „Anonymisieren“ gekommen
 function listView() {
   const e = Go.db.list.find(x => x.id === Go.open);
   if (e) return [
@@ -774,16 +814,42 @@ function listView() {
     form([
       field('Richtige Schreibweise', input('term', { value: e.term, required: true })),
       field('Art', select('kind', STORED_KINDS, e.kind)),
-      field('Typische Hörfehler (mit Komma)', input('aliases', { value: (e.aliases || []).join(', '), autocapitalize: 'off' })),
-    ], 'Speichern', v => { Object.assign(e, { term: v.term, kind: v.kind, aliases: v.aliases.split(',').map(s => s.trim()).filter(Boolean) }); Go.save(); open(null); }),
+      field('Falsch gehört als (mit Komma)', input('aliases', { value: (e.aliases || []).join(', '), autocapitalize: 'off' })),
+      el('label', { className: 'card' }, el('span', { className: 'grow' }, 'Beim Anonymisieren ersetzen'),
+        el('input', { type: 'checkbox', className: 'check', name: 'anon', checked: isAnon(e) })),
+    ], 'Speichern', v => {
+      if (Go.db.list.some(x => x !== e && x.term.toLowerCase() === v.term.toLowerCase())) return toast('Steht schon in der Liste');
+      Object.assign(e, { term: v.term, kind: v.kind, anon: 'anon' in v, aliases: v.aliases.split(',').map(s => s.trim()).filter(Boolean) }); Go.save(); open(null);
+    }),
     btn('Löschen', () => Go.change('Eintrag gelöscht', () => { Go.db.list = Go.db.list.filter(x => x.id !== e.id); Go.open = null; }), 'danger'),
   ];
+  // Ein Feld zum Suchen und Anlegen: tippen, dann die Art antippen.
+  const box = el('div', { className: 'form' });
+  const field1 = input('term', { placeholder: 'Suchen oder neu eintragen', autocapitalize: 'words', autocorrect: 'off' });
+  const draw = () => {
+    const q = field1.value.trim().toLowerCase();
+    box.replaceChildren(...[...Go.db.list].filter(x => [x.term, ...(x.aliases || [])].some(t => t.toLowerCase().includes(q)))
+      .sort((a, b) => a.term.localeCompare(b.term, 'de'))
+      .map(x => el('div', { className: 'card tap', onclick: () => open(x.id) },
+        el('span', { className: 'grow' }, x.term, dim([x.kind, ...(x.aliases || [])].join(' · '))), anonSwitch(x))));
+  };
+  const add = kind => {
+    const term = field1.value.trim();
+    if (!term) { field1.focus(); return; }
+    if (Go.db.list.some(x => x.term.toLowerCase() === term.toLowerCase())) return toast('Steht schon in der Liste');
+    Go.db.list.push({ id: uid(), term, kind, aliases: [], anon: kind !== 'Begriff' }); Go.save(); Go.render(); toast(`„${term}“ eingetragen`);
+  };
+  field1.addEventListener('input', debounce(draw));
+  const kinds = seg(STORED_KINDS, null, add);
+  kinds.classList.add('kinds');
+  draw();
   return [
-    row(el('h1', { className: 'grow' }, 'Liste'), info(`Deine Namen, Orte, Adressen und Begriffe. Fest eingebaut sind außerdem ${STD_TERMS.length} Kletterbegriffe (bleiben stehen), ${STD_PLACES.length} Orte und ${STD_NAMES.length} Vornamen (werden ersetzt).`)),
-    form([row(el('div', { className: 'grow' }, input('term', { placeholder: 'Neuer Eintrag', required: true })), select('kind', STORED_KINDS))], 'Hinzufügen',
-      v => { if (Go.db.list.some(x => x.term.toLowerCase() === v.term.toLowerCase())) return toast('Steht schon in der Liste');
-        Go.db.list.push({ id: uid(), term: v.term, kind: v.kind, aliases: [] }); Go.save(); Go.render(); }),
-    [...Go.db.list].sort((a, b) => a.term.localeCompare(b.term, 'de')).map(x => card(x.term, [x.kind, ...(x.aliases || [])].join(' · '), () => open(x.id), dim('›'))),
+    listReturn && run ? actionbar(btn('Zurück zum Anonymisieren', () => { listReturn = false; Go.go('write'); if (run) open('anon'); }, 'grow primary')) : null,
+    row(el('h1', { className: 'grow' }, 'Liste'), info(`Eine Liste für beides: Jeder Eintrag verbessert die Korrektur. Mit Haken wird er beim Anonymisieren auch ersetzt (Begriffe sind ohne Haken). Fest eingebaut sind außerdem ${STD_TERMS.length} Kletterbegriffe (bleiben stehen), ${STD_PLACES.length} Orte und ${STD_NAMES.length} Vornamen (werden ersetzt).`)),
+    field1,
+    dim('Neu eintragen als:'), kinds,
+    dim('Haken = beim Anonymisieren ersetzen'),
+    box,
   ];
 }
 
@@ -826,8 +892,8 @@ function shortcutSettings() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.9.0',
-  changelog: [['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.10.0',
+  changelog: [['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {}, days: {} }),
   testData: () => ({
     test: true,
