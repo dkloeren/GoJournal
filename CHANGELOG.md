@@ -1,5 +1,9 @@
 # Changelog GoJournal
 
+## 0.13.1 (2027-01-02)
+- Text im Diktat dünner und etwas kleiner, mit und ohne Mikrofon gleich
+- Kein automatisches Hineinzoomen beim Öffnen der Tastatur
+
 ## 0.13.0 (2027-01-01)
 - Anonymisieren auf einen Bildschirm reduziert: Text, Kurzbefehl, „Neue Wörter“, „Externe KI“, „Anonym kopieren“
 - Wörter antippen oder über mehrere ziehen (z. B. Vor- und Nachname als ein Eintrag)
