@@ -7,11 +7,12 @@ const testDraft = () => ({ id: uid(), date: today(), title: 'Testeintrag',
 const draft = () => Go.get(Go.key('draft'), null) || (Go.db.test ? testDraft() : blank());
 const setDraft = d => Go.put(Go.key('draft'), d);
 const settings = () => ({ vault: '', folder: 'Journal', shortcut: 'GoJournal Korrektur', prompt: false, ...Go.db.settings });
-// Kurzbefehle: Liste mit fester ID, je Stelle wählbar. {namen} im Auftrag wird durch die Liste ersetzt.
-const CORRECT = 'Korrigiere nur Hörfehler, Rechtschreibung und Zeichensetzung in diesem diktierten Journaltext. Ändere weder Inhalt noch Stil. Richtige Schreibweisen von Namen und Begriffen: {namen}. Gib nur den korrigierten Text zurück.';
+// Kurzbefehle: Liste mit fester ID, je Stelle wählbar. Sie bekommen nur den Text; der Auftrag steht im Kurzbefehl.
+// CORRECT und FIND sind die Anfragen zum Abschreiben in „Modell verwenden“.
+const CORRECT = 'Korrigiere nur Hörfehler, Rechtschreibung und Zeichensetzung in diesem diktierten Journaltext. Ändere weder Inhalt noch Stil. Gib nur den korrigierten Text zurück.';
 const FIND = 'Finde im folgenden Text alle Personennamen, Orte, Adressen und identifizierenden Begriffe (z. B. Firmen, Vereine). Antworte nur mit JSON in genau dieser Form: {"namen":[],"orte":[],"adressen":[],"daten":[],"zahlen":[],"begriffe":[]}. Unter "daten" stehen Datumsangaben. Schreibe jeden Eintrag exakt so wie im Text.';
 const shortcuts = () => Go.db.settings.shortcuts || [
-  { id: 'K1', name: settings().shortcut, task: CORRECT, input: true }, { id: 'K2', name: 'GoJournal Begriffe', task: FIND, input: true }];
+  { id: 'K1', name: settings().shortcut, input: true }, { id: 'K2', name: 'GoJournal Begriffe', input: true }];
 const PLACES = { write: 'K1', fix: 'K1', terms: 'K2' };
 const chosen = place => { const list = shortcuts(), id = Go.db.settings.use?.[place] || PLACES[place]; return list.find(k => k.id === id) || list[0]; };
 const setSettings = patch => { Go.db.settings = { ...Go.db.settings, ...patch }; Go.save(); };
@@ -430,21 +431,13 @@ async function readClip() {
   dialog(problem, [['Schließen', ''], ['Ansehen', 'primary', clipSheet]]);
   return null;
 }
-// Genau das bekommt der Kurzbefehl: Auftrag und Text. Für die Namenssuche muss der Auftrag JSON verlangen,
-// auch wenn dort versehentlich ein anderer Kurzbefehl gewählt ist.
-function message(place, text) {
-  const own = chosen(place)?.task || '';
-  const task = place === 'terms' && !/json/i.test(own) ? FIND : own || (place === 'fix' ? CORRECT : '');
-  const names = Go.db.list.map(e => e.term).join(', ') || '-';
-  return [task.replace('{namen}', () => names), task ? 'Text:\n' + text : text].filter(Boolean).join('\n\n');
-}
 async function runShortcut(place, text, extra = {}) {
   const k = chosen(place);
   if (!k) return say('Unter „Mehr“ ist kein Kurzbefehl eingetragen.');
-  const sent = k.input ? message(place, text) : null;
+  const sent = k.input ? text : null;
   if (k.input && !await copy(sent)) return;
   done(); waiting = { place, sent, ...extra };
-  // Die Nachricht geht direkt als „Kurzbefehleingabe“ mit und liegt zusätzlich in der Zwischenablage.
+  // Nur der Text: direkt als „Kurzbefehleingabe“ und zusätzlich in der Zwischenablage.
   leaveFor('shortcuts://run-shortcut?name=' + encodeURIComponent(k.name) + (sent ? '&input=text&text=' + encodeURIComponent(sent) : ''));
 }
 // Auswahl, welcher Kurzbefehl an dieser Stelle läuft.
@@ -692,7 +685,7 @@ function fix() {
       btn('Ja', () => accept(h), 'primary'), btn('Nein', () => { skipped.push(h.heard + '>' + h.term); Go.render(); }))),
     hits.length ? null : dim('Keine Vorschläge (mehr). Neue Namen kannst du im Reiter „Liste“ eintragen.'),
     h2('Text'), el('div', { className: 'preview' }, d.text),
-    heading('Kurzbefehl', 'Der Kurzbefehl bekommt den Auftrag und den Text. Zurück in der App ersetzt „Einsetzen“ den Text durch das Ergebnis. Anleitung unter Mehr.'),
+    heading('Kurzbefehl', 'Der Kurzbefehl bekommt nur den Text, der Auftrag steht im Kurzbefehl. Zurück in der App ersetzt „Einsetzen“ den Text durch das Ergebnis. Anleitung unter Mehr.'),
     shortcutRow('fix', () => runShortcut('fix', d.text), tool('paste', 'Text durch Zwischenablage ersetzen', async () => {
       const v = (await readClip())?.trim();
       if (v) replaceText(v);
@@ -713,7 +706,7 @@ async function takeTerms(d, raw) {
   raw ??= await readClip();
   if (raw === null) return;
   const found = parseTerms(raw);
-  if (!found && raw.includes(d.text.trim().slice(0, 40))) return say('Zurück kam nur der Text. Dem Modell fehlte der Auftrag: Bei „Modell verwenden“ muss als Anfrage „Kurzbefehleingabe“ stehen.');
+  if (!found && raw.includes(d.text.trim().slice(0, 40))) return say('Zurück kam nur der Text. Im Kurzbefehl fehlt der Auftrag: Bei „Modell verwenden“ gehört er vor „Kurzbefehleingabe“ (Text unter Mehr).');
   if (!found) return say('Darin steckt kein lesbares JSON. Erwartet wird {"namen":[],"orte":[],"adressen":[],"daten":[],"zahlen":[],"begriffe":[]}.');
   done();
   const known = new Set([...Go.db.list.flatMap(e => [e.term, ...(e.aliases || [])]), ...run.extra.map(e => e.term)].map(t => t.toLowerCase())), text = d.text.toLowerCase();
@@ -773,10 +766,8 @@ function anon() {
   const find = () => [
     shortcutRow('terms', () => runShortcut('terms', d.text), tool('paste', 'Funde einsetzen', async () => { await takeTerms(d); Go.render(); }, 'paste')),
     pasteField('Oder hier lange drücken und „Einsetzen“', async text => { await takeTerms(d, text); Go.render(); }),
-    dim('Blitz startet den Kurzbefehl (Modell „Auf dem Gerät“, er sieht den Klartext). Danach „Einsetzen“.'),
-    // Für den Start von Hand: dieselbe Nachricht, die auch der Blitz schickt
-    btn('Auftrag + Text kopieren', () => copy(message('terms', d.text)).then(ok => ok && toast('Auftrag und Text kopiert'))),
-    el('details', {}, el('summary', { className: 'btn' }, 'Das bekommt der Kurzbefehl'), el('div', { className: 'preview clip' }, message('terms', d.text))),
+    dim('Blitz schickt nur den Klartext an den Kurzbefehl (Modell „Auf dem Gerät“). Danach „Einsetzen“.'),
+    btn('Nur Text für Kurzbefehl kopieren', () => copy(d.text).then(ok => ok && toast('Text kopiert'))),
     // Inhalt und Fehler stehen direkt hier, zum Prüfen ohne Umweg
     btn('Zwischenablage ansehen', async () => {
       await inspectClip(); Go.render();
@@ -799,7 +790,8 @@ function anon() {
     const restored = el('div');
     return [
       seg(Object.keys(TASKS), run.task, t => { run.task = t; Go.render(); }),
-      row(btn('Mit Auftrag kopieren', () => copyAnon(out), 'grow'), btn('Klartext kopieren', () => copy(d.text).then(ok => ok && toast('Klartext kopiert')), 'grow')),
+      btn(head ? 'Für externe KI kopieren (anonym, mit Auftrag)' : 'Für externe KI kopieren (anonym)', () => copyAnon(out)),
+      btn('Klartext kopieren', () => copy(d.text).then(ok => ok && toast('Klartext kopiert'))),
       h2('Antwort der KI'),
       saved ? [
         answerBox('Antwort hier einfügen', value => btn('Namen zurücksetzen', () => {
@@ -907,7 +899,9 @@ function settingsView() {
     ...lockSettings(),
     h2('Testen: Zwischenablage'), btn('Zwischenablage ansehen', clipSheet),
     ...shortcutSettings(),
-    heading('Anleitungen', 'Kurzbefehl anlegen (je Name einmal): In „Kurzbefehle“ auf +, den Namen genau wie oben vergeben. 1. „Modell verwenden“, Modell „Auf dem Gerät“, als Anfrage „Kurzbefehleingabe“ (GoJournal schickt Auftrag und Text mit), Ausgabe „Text“. 2. „In die Zwischenablage kopieren“ mit „Antwort“. Für Starts von Hand in der ersten Zeile „Wenn es keine Eingabe gibt: Zwischenablage abrufen“ wählen. Erst zurückwechseln, wenn der Kurzbefehl fertig ist. In die Anfrage gehört kein eigener Auftragstext, den schickt GoJournal mit (änderbar oben unter „Auftrag“). Den Auftrag schickt GoJournal mit. Diktat verbessern: Namen als Kontakte mit phonetischem Vornamen anlegen und unter Einstellungen › Allgemein › Tastatur › Textersetzung Kürzel anlegen.'),
+    heading('Anfragen für die Kurzbefehle', 'In „Modell verwenden“ zuerst diesen Text einsetzen, dahinter die Variable „Kurzbefehleingabe“.'),
+    [['Korrektur', CORRECT], ['Begriffe', FIND]].map(([label, task]) => [btn(`Anfrage ${label} kopieren`, () => copy(task + ' Text: ').then(ok => ok && toast('Kopiert'))), dim(task + ' Text:')]),
+    heading('Anleitungen', 'Kurzbefehl anlegen (je Name einmal): In „Kurzbefehle“ auf +, den Namen genau wie oben vergeben. 1. „Modell verwenden“, Modell „Auf dem Gerät“, als Anfrage den Text von oben und dahinter „Kurzbefehleingabe“, Ausgabe „Text“. 2. „In die Zwischenablage kopieren“ mit „Antwort“. Für Starts von Hand in der ersten Zeile „Wenn es keine Eingabe gibt: Zwischenablage abrufen“ wählen. Erst zurückwechseln, wenn der Kurzbefehl fertig ist. Den Auftrag schickt GoJournal mit. Diktat verbessern: Namen als Kontakte mit phonetischem Vornamen anlegen und unter Einstellungen › Allgemein › Tastatur › Textersetzung Kürzel anlegen.'),
   ];
 }
 function shortcutSettings() {
@@ -915,25 +909,23 @@ function shortcutSettings() {
   const write = (next, extra) => setSettings({ shortcuts: next, ...extra });
   const edit = (k, patch) => write(shortcuts().map(x => x.id === k.id ? { ...x, ...patch } : x));
   return [
-    heading('Kurzbefehle', 'Jeder Kurzbefehl hat eine feste ID. Wo ein Kurzbefehl läuft, wählst du aus dieser Liste. Im Auftrag steht {namen} für deine Liste.'),
+    heading('Kurzbefehle', 'Jeder Kurzbefehl hat eine feste ID. Wo ein Kurzbefehl läuft, wählst du aus dieser Liste.'),
     list.map(k => el('div', { className: 'block' },
       row(el('b', {}, k.id), el('div', { className: 'grow' }, input('name-' + k.id, { value: k.name, onchange: e => { const v = e.target.value.trim(); if (v) { edit(k, { name: v }); Go.render(); } } })),
         del('Kurzbefehl löschen', () => Go.change('Kurzbefehl gelöscht', () => { Go.db.settings = { ...Go.db.settings, shortcuts: list.filter(x => x.id !== k.id) }; }))),
-      el('label', { className: 'row' }, el('span', { className: 'grow' }, 'Bekommt Auftrag und Text'),
-        el('input', { type: 'checkbox', className: 'check', checked: k.input, onchange: e => edit(k, { input: e.target.checked }) })),
-      el('details', {}, el('summary', { className: 'btn' }, 'Auftrag'),
-        el('textarea', { 'aria-label': 'Auftrag ' + k.id, value: k.task || '', onchange: e => edit(k, { task: e.target.value.trim() }) })))),
+      el('label', { className: 'row' }, el('span', { className: 'grow' }, 'Bekommt den Text'),
+        el('input', { type: 'checkbox', className: 'check', checked: k.input, onchange: e => edit(k, { input: e.target.checked }) })))),
     adder('Name eines weiteren Kurzbefehls', name => {
       const n = Math.max(Go.db.settings.lastShortcut || 2, ...shortcuts().map(k => +k.id.slice(1))) + 1;
-      write([...shortcuts(), { id: 'K' + n, name, task: '', input: true }], { lastShortcut: n }); Go.render();
+      write([...shortcuts(), { id: 'K' + n, name, input: true }], { lastShortcut: n }); Go.render();
     }),
   ];
 }
 
 Go.start({
   name: 'GoJournal',
-  version: '0.10.5',
-  changelog: [['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.10.6',
+  changelog: [['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {}, days: {} }),
   testData: () => ({
     test: true,

@@ -1,5 +1,10 @@
 # Changelog GoJournal
 
+## 0.10.6 (2027-01-01)
+- Kurzbefehle bekommen nur noch den reinen Text, den Auftrag enthält der Kurzbefehl selbst (Texte zum Kopieren unter Mehr)
+- Auftrag und Platzhalter-Hinweis nur bei „Für externe KI kopieren“
+- Die Namensliste wird dem Korrektur-Kurzbefehl nicht mehr mitgeschickt
+
 ## 0.10.5 (2027-01-01)
 - Fehler aus 0.10.3 behoben: Die Kurzbefehleingabe war leer. Auftrag und Text gehen jetzt direkt mit (`input=text`) und liegen zusätzlich in der Zwischenablage
 
