@@ -15,8 +15,9 @@ const FIRST_NAMES = ('Alexander Andreas Anja Anna Anne Antonia Ben Benjamin Bern
   'Steffen Stephan Susanne Sven Tanja Theo Thomas Tim Timo Tobias Tom Ulrike Uwe Vanessa Verena Victoria Wolfgang Yvonne').split(' ');
 
 const SAFE = new Set(STD_TERMS.map(t => t.toLowerCase()));
+const plain = s => s.toLowerCase().replace(/’/g, "'");
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const wordRe = (s, flags) => new RegExp(`(?<![\\p{L}\\p{N}])(${esc(s)})(?=s?(?![\\p{L}\\p{N}]))`, 'gu' + flags);
+const wordRe = (s, flags) => new RegExp(`(?<![\\p{L}\\p{N}])(${esc(s).replace(/['’]/g, "['’]")})(?=s?(?![\\p{L}\\p{N}]))`, 'gu' + flags);
 
 // Kölner Phonetik: gleich klingende deutsche Wörter bekommen denselben Code.
 function cologne(word) {
@@ -82,7 +83,7 @@ const replaceWord = (text, from, to) => text.replace(wordRe(from, ''), () => to)
 // Findet alles Identifizierende. extra: von Hand markiert [{term, kind}], keep: ausgenommene Wörter.
 function findEntities(text, list, extra = [], keep = new Set()) {
   const spans = [];
-  const add = (start, str, kind, key, prio) => { if (!keep.has(str.toLowerCase())) spans.push({ start, end: start + str.length, str, kind, key: (key || str).toLowerCase(), prio }); };
+  const add = (start, str, kind, key, prio) => { if (!keep.has(str.toLowerCase())) spans.push({ start, end: start + str.length, str, kind, spelled: key && plain(key) === plain(str) ? key : str, key: (key || str).toLowerCase(), prio }); };
   const scan = (re, kind, prio, group = 0) => { for (const m of text.matchAll(re)) add(m.index + m[0].indexOf(m[group]), m[group], kind, null, prio); };
   for (const e of [...list, ...extra]) {
     const terms = [e.term, ...(e.aliases || [])];
@@ -118,7 +119,7 @@ function anonymize(text, list, extra, keep, seed) {
       while (used.has(n)) n++;
       used.add(n);
       token = `[${KINDS[s.kind] || 'DATUM'}_${n}]`;
-      byKey.set(id, token); map[token] = s.str;
+      byKey.set(id, token); map[token] = s.spelled; // beim Zurücksetzen gilt die Schreibweise der Liste
     }
     parts.push(text.slice(last, s.start), { token, str: s.str });
     last = s.end;

@@ -1,5 +1,9 @@
 # Changelog GoJournal
 
+## 0.11.2 (2027-01-01)
+- Anonymisieren nach Liste: gerader und typografischer Apostroph gelten gleich (O'Brien, O’Brien)
+- Beim Zurücksetzen wird die Schreibweise aus der Liste verwendet („david“ wird wieder „David“)
+
 ## 0.11.1 (2027-01-01)
 - Nach dem Kopieren zeigt „Anonymisieren“ genau den Text, der in der Zwischenablage liegt
 - Die Auftragstexte zum Kopieren (unter Mehr) enden nicht mehr auf „Text:“
