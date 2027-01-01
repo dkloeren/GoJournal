@@ -66,14 +66,57 @@ function dialog(text, actions) {
 const say = text => dialog(text, [['OK', 'primary']]);
 const ask = (text, onYes) => dialog(text, [['Abbrechen', ''], ['OK', 'primary', onYes]]);
 
+// Daten und Sicherungen liegen in IndexedDB (viel mehr Platz), alles Kleine weiter im localStorage.
+// Ohne IndexedDB bleibt alles wie früher im localStorage.
+async function bigStore(prefix, onError) {
+  const names = ['data', 'test.data', 'snapshots', 'test.snapshots'].map(k => prefix + k);
+  const wait = r => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = r.onabort = () => fail(r.error); });
+  const cache = new Map(), displaced = [];
+  try {
+    const req = indexedDB.open(prefix + 'store', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('kv');
+    const db = await Promise.race([wait(req), new Promise((_, fail) => setTimeout(fail, 10000))]);
+    const write = (k, v) => new Promise((ok, fail) => {
+      const t = db.transaction('kv', 'readwrite');
+      t.objectStore('kv').put(v, k);
+      t.oncomplete = ok; t.onerror = t.onabort = () => fail(t.error);
+    });
+    localStorage.setItem(prefix + 'idb', '1'); // ab jetzt nie mehr ohne IndexedDB weiterarbeiten
+    for (const k of names) {
+      let v = await wait(db.transaction('kv').objectStore('kv').get(k));
+      const old = localStorage.getItem(k);
+      // Umzug: erst sicher schreiben, dann den alten Platz freigeben.
+      // Liegt noch etwas im localStorage, ist es neuer (frisch umgezogen oder zwischendurch eine ältere Version).
+      if (old !== null) {
+        if (v !== undefined && k.endsWith('data')) displaced.push([k.replace(/data$/, 'snapshots'), v]);
+        try { v = JSON.parse(old); await write(k, v); localStorage.removeItem(k); } catch { /* beim nächsten Start erneut */ }
+      }
+      if (v !== undefined) cache.set(k, v);
+    }
+    // Wurde ein Stand ersetzt, bleibt er als Sicherung erhalten.
+    for (const [k, data] of displaced) {
+      const snaps = [{ at: Date.now(), forced: true, data }, ...(cache.get(k) || [])];
+      cache.set(k, snaps); await write(k, snaps);
+    }
+    return {
+      has: k => names.includes(k),
+      get: k => cache.has(k) ? structuredClone(cache.get(k)) : null,
+      put: (k, v) => { const copy = structuredClone(v); cache.set(k, copy); write(k, copy).then(() => localStorage.removeItem(k), onError); },
+    };
+  } catch { return null; }
+}
+
 const Go = {
-  start(cfg) {
+  async start(cfg) {
     // Alle Apps liegen unter derselben github.io-Adresse, deshalb eigener Präfix.
     const K = cfg.name.toLowerCase() + '.';
-    const get = (k, fallback) => { try { return JSON.parse(localStorage.getItem(K + k)) ?? fallback; } catch { return fallback; } };
+    let big = null;
+    const get = (k, fallback) => { if (big?.has(K + k)) return big.get(K + k) ?? fallback; try { return JSON.parse(localStorage.getItem(K + k)) ?? fallback; } catch { return fallback; } };
+    const full = () => say('Speichern fehlgeschlagen: Gerätespeicher voll? Bitte exportieren.');
     const put = (k, v) => {
+      if (big?.has(K + k)) return big.put(K + k, v);
       try { localStorage.setItem(K + k, JSON.stringify(v)); }
-      catch { say('Speichern fehlgeschlagen: Gerätespeicher voll? Bitte exportieren.'); }
+      catch { full(); }
     };
     let testMode = get('testmode', !!window.GO_ARTIFACT); // Artefakt startet mit Testdaten
     const key = k => (testMode ? 'test.' : '') + k;
@@ -98,6 +141,7 @@ const Go = {
         return i < 7 || firstOfWeek;
       });
       // Bei vollem Speicher lieber ältere Sicherungen verwerfen als das Speichern zu stören.
+      if (big) return big.put(K + key('snapshots'), snaps);
       while (snaps.length) {
         try { localStorage.setItem(K + key('snapshots'), JSON.stringify(snaps)); return; } catch { snaps.pop(); }
       }
@@ -198,6 +242,7 @@ const Go = {
       view.replaceChildren(...nodes);
       view.scrollTop = screen === lastScreen ? y : 0;
       lastScreen = screen;
+      cfg.onRender?.(tab);
       document.getElementById('testbanner').hidden = !testMode;
       document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     }
@@ -205,6 +250,9 @@ const Go = {
     Object.assign(Go, { db: null, open: null, save, render, get, put, key, readFile, filePicker, go: t => { tab = t; Go.open = null; render(); }, tab: () => tab });
     document.getElementById('tabs').replaceChildren(...tabs.map(([id, icon, label]) =>
       el('button', { 'data-tab': id, onclick: () => Go.go(id) }, el('b', {}, icon), label)));
+    big = await bigStore(K, full);
+    // Lieber abbrechen als leer starten und später echte Daten überschreiben.
+    if (!big && localStorage.getItem(K + 'idb')) return say('Der Speicher ließ sich nicht öffnen. Bitte die App ganz schließen und neu starten.');
     load();
     if (!get(key('firstUse'), 0)) put(key('firstUse'), Date.now());
     render();

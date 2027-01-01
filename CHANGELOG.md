@@ -1,5 +1,12 @@
 # Changelog GoJournal
 
+## 0.5.0 (2027-01-01)
+- Feste Leiste unten: Rückgängig, Zeile, Punkt, Absatz, Start/Stopp
+- Sprachbefehl „streich das“
+- Bildschirm bleibt während der Aufnahme an, Ton und Meldung bei ungewolltem Stopp, längere Pausen erlaubt
+- Bestätigte Hörfehler werden beim Diktieren gleich ersetzt
+- Daten und Sicherungen in IndexedDB (bestehende ziehen beim ersten Start um)
+
 ## 0.4.0 (2027-01-01)
 - Sprachbefehle bei der Aufnahme: Komma, Punkt, Fragezeichen, Ausrufezeichen, Doppelpunkt, Semikolon, neuer Satz, neue Zeile, neuer Absatz, neuer Stichpunkt
 

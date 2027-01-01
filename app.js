@@ -53,6 +53,8 @@ function paintMic() {
   const b = document.getElementById('mic');
   document.body.classList.toggle('recording', !!mic && !mic.stopping);
   if (b) { b.textContent = micLabel(); document.getElementById('micinfo').textContent = mic?.live || micNote; }
+  const k = document.getElementById('dockmic');
+  if (k) k.textContent = !mic ? '🎙️ Start' : mic.stopping ? '…' : '⏹ Stopp';
 }
 
 // Angesagte Satzzeichen und Umbrüche. Nach Artikeln u. Ä. bleiben „Punkt“ und „Komma“ normale Wörter.
@@ -89,11 +91,51 @@ function dictate(before, heard) {
   return out;
 }
 
+// Rückgängig: Stand vor jedem diktierten Abschnitt oder Umbruch.
+let history = [];
+const remember = ta => { history.push([ta.value, ta.selectionStart]); if (history.length > 50) history.shift(); };
+function undo(ta) {
+  const last = history.pop();
+  if (!last) return;
+  ta.value = last[0]; ta.selectionStart = ta.selectionEnd = last[1];
+  ta.dispatchEvent(new Event('input'));
+}
+// Schon einmal bestätigte Hörfehler gleich richtig schreiben.
+const fixNames = text => (Go.db.list || []).reduce((t, e) =>
+  (e.aliases || []).reduce((u, a) => u.replace(wordRe(a, 'i'), () => e.term), t), text);
+
+// Wachbleiben und Signalton
+let wake = null, audio = null;
+async function stayAwake(on) {
+  try {
+    if (on) { const w = await navigator.wakeLock?.request('screen'); if (mic) wake = w; else w?.release(); }
+    else { const w = wake; wake = null; await w?.release(); }
+  } catch { /* nicht verfügbar */ }
+}
+function prepareSound() {
+  try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch { audio = null; }
+}
+function beep() {
+  try {
+    audio.resume();
+    [[660, 0], [440, .25]].forEach(([freq, at]) => {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
+      o.frequency.value = freq; g.gain.value = .25;
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .2);
+    });
+  } catch { /* ohne Ton */ }
+}
+
 function addSpoken(id, text) {
   text = text.trim();
   const d = draft();
   if (!text || d.id !== id) return;
   const ta = document.querySelector('textarea.journal');
+  const strike = /(^|\s)streiche? das[.!]?$/i;
+  const cancel = strike.test(text);
+  text = fixNames(text.replace(strike, '').trim());
+  if (cancel) { if (!text && ta) undo(ta); return; } // „… streich das“ verwirft den laufenden Abschnitt
+  if (ta) remember(ta);
   if (ta) insertAtCursor(ta, (before, after) => {
     const out = dictate(before, text);
     return [out, /^[\p{L}\p{N}]/u.test(after) && !/\s$/.test(out) ? ' ' : ''];
@@ -118,25 +160,43 @@ const BREAKS = [
   ['¶ Absatz', before => { const b = before.replace(/(^|\n)- *$/, '').replace(/\s+$/, '');
     return [b, b ? '\n\n' : '']; }], // ein leerer Stichpunkt fällt dabei weg
 ];
-const breakBar = () => el('div', { className: 'breaks' }, BREAKS.map(([label, make]) => el('button', {
-  type: 'button', className: 'btn',
-  onmousedown: e => e.preventDefault(), // Schreibmarke und Tastatur bleiben, wie sie sind
-  onclick: () => { mic?.flush(); insertAtCursor(document.querySelector('textarea.journal'), make); },
-}, label)));
+const breakKeys = () => {
+  const ta = () => document.querySelector('textarea.journal');
+  const key = (label, onclick, props = {}) => el('button', { type: 'button', className: 'btn', ...props,
+    onmousedown: e => e.preventDefault(), onclick }, label); // Schreibmarke und Tastatur bleiben, wie sie sind
+  return [
+    key('↶', () => { mic?.flush(); undo(ta()); }, { 'aria-label': 'Rückgängig' }),
+    ...BREAKS.map(([label, make]) => key(label, () => { mic?.flush(); remember(ta()); insertAtCursor(ta(), make); })),
+  ];
+};
+// Feste Leiste über den Tabs, nur im Diktat.
+function paintDock(show) {
+  let dock = document.getElementById('dock');
+  if (!dock) document.getElementById('tabs').before(dock = el('div', { id: 'dock', className: 'breaks' }));
+  dock.hidden = !show;
+  if (!show) return;
+  const stop = window.GO_ARTIFACT ? null : el('button', { type: 'button', id: 'dockmic', className: 'btn',
+    onclick: () => { micNote = ''; toggleMic(draft()); } }, mic ? '⏹ Stopp' : '🎙️ Start');
+  dock.replaceChildren(...breakKeys(), ...(stop ? [stop] : []));
+}
 
 function toggleMic(d) {
   if (mic) { mic.stopping ? mic.end() : mic.stop(); return; }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const failed = 'Spracherkennung klappt hier nicht. Bitte das 🎤 der Tastatur benutzen.';
   if (!SR) { micNote = failed; return paintMic(); }
-  setDraft(d);
+  setDraft(d); prepareSound();
   if (navigator.audioSession) navigator.audioSession.type = 'auto';
   const m = mic = { live: 'Ich höre zu …', stopping: false };
   let r, pending = '', silent = 0, open = [], taken = [];
   m.end = (note = '') => {
     if (mic !== m) return;
     clearTimeout(m.timer); addSpoken(d.id, pending); pending = '';
-    mic = null; micNote = note; r.onresult = r.onend = r.onerror = null; r.abort(); paintMic();
+    mic = null; micNote = note; r.onresult = r.onend = r.onerror = null; r.abort(); paintMic(); stayAwake(false);
+    if (note && !m.stopping) { // nicht selbst gestoppt: Ton und Meldung
+      beep();
+      dialog(note, [['Später', ''], ['Weiter aufnehmen', 'primary', () => { micNote = ''; toggleMic(draft()); }]]);
+    }
   };
   // Vor einem Umbruch das schon Gehörte übernehmen und merken, damit es nicht doppelt ankommt.
   m.flush = () => {
@@ -166,12 +226,13 @@ function toggleMic(d) {
     r.onend = () => {
       addSpoken(d.id, pending); pending = ''; open = [];
       if (m.stopping) m.end();
-      else if (++silent > 4) m.end('Aufnahme nach längerer Stille beendet.');
+      else if (++silent > 12) m.end('Aufnahme nach längerer Stille beendet.');
       else try { listen(); } catch { m.end('Aufnahme beendet. Zum Weitersprechen erneut tippen.'); }
     };
     r.start();
   };
   try { listen(); } catch { m.end(failed); }
+  if (mic) stayAwake(true);
   paintMic();
 }
 
@@ -190,15 +251,15 @@ function write() {
   const date = input('date', { type: 'date', value: d.date, onchange: e => { d.date = e.target.value || today(); setDraft(d); } });
   const title = input('title', { placeholder: 'Titel (optional)', value: d.title, oninput: e => { d.title = e.target.value; setDraft(d); } });
   const text = el('textarea', { className: 'journal', 'aria-label': 'Journaltext', placeholder: 'Aufnahme starten oder hier tippen …',
-    value: d.text, oninput: e => { d.text = e.target.value; delete d.sentAt; setDraft(d); } });
+    value: d.text, oninput: e => { if (e.isTrusted) history = []; d.text = e.target.value; delete d.sentAt; setDraft(d); } });
   const need = fn => () => { d.text.trim() ? fn() : say('Noch kein Text.'); };
   return [
     h1('Diktat'), el('div', { className: 'cols' }, date, title),
     window.GO_ARTIFACT ? dim('Zum Diktieren das 🎤 der Tastatur benutzen. Den Aufnahme-Knopf gibt es nur in der PWA.')
       : [el('button', { type: 'button', id: 'mic', className: 'btn mic', onclick: () => { micNote = ''; toggleMic(d); } }, micLabel()),
         el('div', { id: 'micinfo', className: 'dim', role: 'status' }, mic?.live || micNote)],
-    window.GO_ARTIFACT ? null : dim('Ansagen: „Komma“, „Punkt“, „Fragezeichen“, „neuer Satz“, „neue Zeile“, „neuer Absatz“, „neuer Stichpunkt“'),
-    breakBar(), text,
+    window.GO_ARTIFACT ? null : dim('Ansagen: „Komma“, „Punkt“, „Fragezeichen“, „neuer Satz“, „neue Zeile“, „neuer Absatz“, „neuer Stichpunkt“, „streich das“'),
+    text,
     h2('1 · Korrigieren'),
     btn('Mit meiner Liste prüfen', need(() => open('fix')), 'primary'),
     h2('2 · Speichern'),
@@ -208,7 +269,7 @@ function write() {
     btn('Anonymisieren …', need(() => { run = { extra: [], keep: new Set(), seed: Math.floor(Math.random() * 900), task: 'Zusammenfassen' }; open('anon'); })),
     btn('Neuer Eintrag', () => {
       const saved = Go.db.entries.find(e => e.id === d.id);
-      const fresh = () => { setDraft(blank()); skipped = []; Go.render(); };
+      const fresh = () => { setDraft(blank()); skipped = []; history = []; Go.render(); };
       !d.text.trim() || saved?.text === d.text ? fresh() : ask('Der Text ist nicht gespeichert. Verwerfen?', fresh);
     }),
   ];
@@ -297,7 +358,7 @@ function entries() {
   const draw = q => box.replaceChildren(...[...Go.db.entries].sort((a, b) => b.date.localeCompare(a.date))
     .filter(e => (e.title + ' ' + e.text).toLowerCase().includes(q))
     .map(e => card(`${fmtDate(e.date)}${e.title ? ' · ' + e.title : ''}`, e.text.slice(0, 90) + (e.text.length > 90 ? ' …' : ''),
-      () => { setDraft({ ...e }); skipped = []; Go.go('write'); },
+      () => { setDraft({ ...e }); skipped = []; history = []; Go.go('write'); },
       del('Eintrag löschen', () => ask('Eintrag in der App löschen? Die Notiz in Obsidian bleibt.', () => { Go.db.entries = Go.db.entries.filter(x => x !== e); Go.save(); Go.render(); })))));
   let timer;
   const search = input('q', { type: 'search', placeholder: 'Suchen', oninput: e => { clearTimeout(timer); timer = setTimeout(() => draw(e.target.value.toLowerCase()), 250); } });
@@ -345,8 +406,8 @@ function settingsView() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.4.0',
-  changelog: [['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.5.0',
+  changelog: [['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {} }),
   testData: () => ({
     test: true,
@@ -356,8 +417,9 @@ Go.start({
       .map(([term, kind, aliases]) => ({ id: uid(), term, kind, aliases })),
   }),
   valid: d => isList(d.entries, e => isText(e.date) && isText(e.text)) && isList(d.list, e => isText(e.term) && isText(e.kind)),
-  onModeChange: () => { run = null; skipped = []; },
+  onModeChange: () => { run = null; skipped = []; history = []; },
   settings: settingsView,
+  onRender: tab => paintDock(tab === 'write' && !Go.open),
   tabs: [['write', '🎙️', 'Diktat'], ['entries', '📚', 'Einträge'], ['list', '🗂️', 'Liste']],
   views: {
     write: () => Go.open === 'fix' ? fix() : Go.open === 'anon' && run ? anon() : write(),
