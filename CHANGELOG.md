@@ -1,5 +1,12 @@
 # Changelog GoJournal
 
+## 0.10.2 (2027-01-01)
+- Anonymisieren und Korrigieren: Feld zum Einsetzen von Hand (lange drücken), ohne Auslesen der Zwischenablage
+- Kurzbefehl-Anleitung: „In die Zwischenablage kopieren“ ist eine eigene Aktion, Ausgeben reicht nicht
+
+## 0.10.1 (2027-01-01)
+- Anonymisieren › Finden: „Zwischenablage ansehen“ zeigt Inhalt und Fehlermeldung direkt dort (lag vorher außerhalb des Bildschirms)
+
 ## 0.10.0 (2027-01-01)
 - Anonymisieren: großer, scrollbarer Text; „Anonym kopieren“ unten fest; darunter Finden, Wörter, KI
 - Eine Liste für Korrektur und Anonymisieren, je Eintrag „anonymisieren“ an oder aus
