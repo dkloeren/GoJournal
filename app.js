@@ -114,7 +114,12 @@ function enterKey(e) {
 }
 
 async function copy(text, note) {
-  try { await navigator.clipboard.writeText(text); if (note) say(note); return true; }
+  try {
+    await navigator.clipboard.writeText(text);
+    // Anzeige unter „Anonymisieren“: das liegt jetzt in der Zwischenablage
+    lastClip = { at: new Date(), types: ['text/plain'], text, error: '', copied: true };
+    if (note) say(note); return true;
+  }
   catch { say('Kopieren ist in dieser Ansicht nicht möglich. Bitte den Text markieren und kopieren.'); return false; }
 }
 const dayName = d => `${d} (${new Date(d + 'T12:00').toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '')}.)`;
@@ -419,7 +424,7 @@ function clipSheet() {
     });
     return [
       btn('Jetzt lesen', async () => { await inspectClip(); redraw(); }, 'primary'),
-      c ? [dim(`Zuletzt gelesen ${c.at.toLocaleTimeString('de-DE')}: ${clipSummary(c)}`),
+      c ? [dim(`${c.copied ? 'Zuletzt kopiert' : 'Zuletzt gelesen'} ${c.at.toLocaleTimeString('de-DE')}: ${clipSummary(c)}`),
         waiting?.sent && c.text === waiting.sent ? dim('Das ist noch die Eingabe an den Kurzbefehl, kein Ergebnis.') : null,
         el('div', { className: 'preview' }, c.text.slice(0, 3000) || '(leer)')] : dim('Noch nicht gelesen.'),
       probe, result,
@@ -456,6 +461,7 @@ async function runShortcut(place, text, extra = {}) {
   const sent = k.input ? shareText(text) : null;
   if (k.input && !await copy(sent)) return;
   done(); waiting = { place, sent, ...extra };
+  if (place === 'terms') Go.render();
   // Nur der Text: direkt als „Kurzbefehleingabe“ und zusätzlich in der Zwischenablage.
   leaveFor('shortcuts://run-shortcut?name=' + encodeURIComponent(k.name) + (sent ? '&input=text&text=' + encodeURIComponent(sent) : ''));
 }
@@ -842,13 +848,13 @@ function anon() {
     shortcutRow('terms', () => runShortcut('terms', d.text), tool('paste', 'Funde einsetzen', async () => { await takeTerms(d); Go.render(); }, 'paste')),
     pasteField('Oder hier lange drücken und „Einsetzen“', async text => { await takeTerms(d, text); Go.render(); }),
     dim(`Blitz schickt nur den ${settings().anonShortcut ? 'anonymisierten Text' : 'Klartext'} an den Kurzbefehl (Modell „Auf dem Gerät“). Danach „Einsetzen“.`),
-    btn('Nur Text für Kurzbefehl kopieren', () => copy(shareText(d.text)).then(ok => ok && toast('Text kopiert'))),
+    btn('Nur Text für Kurzbefehl kopieren', () => copy(shareText(d.text)).then(ok => { if (ok) { Go.render(); toast('Text kopiert'); } })),
     // Inhalt und Fehler stehen direkt hier, zum Prüfen ohne Umweg
     btn('Zwischenablage ansehen', async () => {
       await inspectClip(); Go.render();
       document.querySelector('.preview.clip')?.scrollIntoView({ block: 'nearest' });
     }),
-    lastClip ? [dim(clipSummary(lastClip)),
+    lastClip ? [dim(`${lastClip.copied ? 'In der Zwischenablage, von GoJournal kopiert' : 'Aus der Zwischenablage gelesen'}: ${clipSummary(lastClip)}`),
       lastClip.error ? null : el('div', { className: 'preview clip' }, lastClip.text.slice(0, 3000) || '(leer)'),
       btn('Weitere Prüfung', clipSheet)] : null,
   ];
@@ -975,7 +981,7 @@ function settingsView() {
     h2('Testen: Zwischenablage'), btn('Zwischenablage ansehen', clipSheet),
     ...shortcutSettings(),
     heading('Anfragen für die Kurzbefehle', 'In „Modell verwenden“ zuerst diesen Text einsetzen, dahinter die Variable „Kurzbefehleingabe“.'),
-    [['Korrektur', CORRECT], ['Begriffe', FIND]].map(([label, task]) => [btn(`Anfrage ${label} kopieren`, () => copy(task + ' Text: ').then(ok => ok && toast('Kopiert'))), dim(task + ' Text:')]),
+    [['Korrektur', CORRECT], ['Begriffe', FIND]].map(([label, task]) => [btn(`Anfrage ${label} kopieren`, () => copy(task).then(ok => ok && toast('Kopiert'))), dim(task)]),
     heading('Anleitungen', 'Kurzbefehl anlegen (je Name einmal): In „Kurzbefehle“ auf +, den Namen genau wie oben vergeben. 1. „Modell verwenden“, Modell „Auf dem Gerät“, als Anfrage den Text von oben und dahinter „Kurzbefehleingabe“, Ausgabe „Text“. 2. „In die Zwischenablage kopieren“ mit „Antwort“. Für Starts von Hand in der ersten Zeile „Wenn es keine Eingabe gibt: Zwischenablage abrufen“ wählen. Erst zurückwechseln, wenn der Kurzbefehl fertig ist. Den Auftrag schickt GoJournal mit. Diktat verbessern: Namen als Kontakte mit phonetischem Vornamen anlegen und unter Einstellungen › Allgemein › Tastatur › Textersetzung Kürzel anlegen.'),
   ];
 }
@@ -999,8 +1005,8 @@ function shortcutSettings() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.11.0',
-  changelog: [['0.11.0', '2027-01-01', 'Kurzbefehle wahlweise mit Klartext oder anonym, eigener Reiter Anonymisieren, Knöpfe verschiebbar, Hilfe bei blockierter Spracherkennung.'], ['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.11.1',
+  changelog: [['0.11.1', '2027-01-01', 'Anzeige zeigt genau den Text in der Zwischenablage.'], ['0.11.0', '2027-01-01', 'Kurzbefehle wahlweise mit Klartext oder anonym, eigener Reiter Anonymisieren, Knöpfe verschiebbar, Hilfe bei blockierter Spracherkennung.'], ['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {}, days: {} }),
   testData: () => ({
     test: true,

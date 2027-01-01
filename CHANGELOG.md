@@ -1,5 +1,9 @@
 # Changelog GoJournal
 
+## 0.11.1 (2027-01-01)
+- Nach dem Kopieren zeigt „Anonymisieren“ genau den Text, der in der Zwischenablage liegt
+- Die Auftragstexte zum Kopieren (unter Mehr) enden nicht mehr auf „Text:“
+
 ## 0.11.0 (2027-01-01)
 - „Anonymisieren“ ist ein eigener Reiter unten und arbeitet am aktuellen Entwurf
 - Umschalter „Klartext / Anonym“ neben dem Kurzbefehl; beim Einsetzen werden Platzhalter zurückübersetzt
