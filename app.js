@@ -55,13 +55,50 @@ function paintMic() {
   if (b) { b.textContent = micLabel(); document.getElementById('micinfo').textContent = mic?.live || micNote; }
 }
 
+// Angesagte Satzzeichen und Umbrüche. Nach Artikeln u. Ä. bleiben „Punkt“ und „Komma“ normale Wörter.
+const COMMANDS = /(?<![\p{L}\p{N}-])(neue[rn]? (?:Satz|Absatz|Zeile|Stichpunkt)|Fragezeichen|Ausrufezeichen|Doppelpunkt|Semikolon|Komma|Punkt)(?![\p{L}\p{N}-])/giu;
+const MARKS = { komma: ',', punkt: '.', satz: '.', fragezeichen: '?', ausrufezeichen: '!', doppelpunkt: ':', semikolon: ';' };
+const LITERAL = /(?<!\p{L})(der|die|das|den|dem|des|ein|eine|einen|einem|einer|am|im|zum|beim|vom|kein|keinen|dieser|diesen|diesem|jeder|jeden|erste[rn]?|letzte[rn]?|wichtige[rn]?|gute[rn]?|wunde[rn]?|springende[rn]?) $/iu;
+
+// Hängt das Gehörte an den Text davor an und führt die Befehle darin aus.
+function dictate(before, heard) {
+  let out = before, command = false;
+  heard.split(COMMANDS).forEach((part, i) => {
+    if (i % 2) {
+      const word = part.toLowerCase().split(' ').pop();
+      const literal = (word === 'punkt' || word === 'komma') && !part.includes(' ') && LITERAL.test(out + ' ');
+      if (literal) { out = join(out, part); command = false; return; }
+      command = true;
+      const br = { zeile: 0, stichpunkt: 1, absatz: 2 }[word];
+      if (br !== undefined) { out = BREAKS[br][1](out).join(''); return; }
+      const b = out.replace(/[ \t]+$/, '');
+      // Safari setzt manchmal selbst ein Zeichen: nicht verdoppeln
+      if (!b || b.endsWith('\n') || b.endsWith('-')) return;
+      if (word === 'satz' && /[.!?]$/.test(b)) { out = b; return; }
+      out = b.replace(/[.,;:!?]$/, '') + MARKS[word];
+      return;
+    }
+    let t = part.trim();
+    if (command) t = t.replace(/^[.,;:!?]+\s*/, '');
+    if (!t) return;
+    if (command && /\d,$/.test(out) && /^\d/.test(t)) { out += t; command = false; return; } // „3 Komma 5“
+    if (!out || /([.!?]|\n|(^|\n)- )\s*$/.test(out)) t = t[0].toUpperCase() + t.slice(1);
+    out = join(out, t);
+    command = false;
+  });
+  return out;
+}
+
 function addSpoken(id, text) {
   text = text.trim();
   const d = draft();
   if (!text || d.id !== id) return;
   const ta = document.querySelector('textarea.journal');
-  if (ta) insertAtCursor(ta, (before, after) => [before, join(before, text).slice(before.length) + (/^\S/.test(after) ? ' ' : '')]);
-  else { d.text = join(d.text, text); delete d.sentAt; setDraft(d); }
+  if (ta) insertAtCursor(ta, (before, after) => {
+    const out = dictate(before, text);
+    return [out, /^[\p{L}\p{N}]/u.test(after) && !/\s$/.test(out) ? ' ' : ''];
+  });
+  else { d.text = dictate(d.text, text); delete d.sentAt; setDraft(d); }
 }
 
 // Fügt an der Schreibmarke ein (ohne Antippen des Textes ist das das Ende). make liefert [Text davor, Einschub].
@@ -160,6 +197,7 @@ function write() {
     window.GO_ARTIFACT ? dim('Zum Diktieren das 🎤 der Tastatur benutzen. Den Aufnahme-Knopf gibt es nur in der PWA.')
       : [el('button', { type: 'button', id: 'mic', className: 'btn mic', onclick: () => { micNote = ''; toggleMic(d); } }, micLabel()),
         el('div', { id: 'micinfo', className: 'dim', role: 'status' }, mic?.live || micNote)],
+    window.GO_ARTIFACT ? null : dim('Ansagen: „Komma“, „Punkt“, „Fragezeichen“, „neuer Satz“, „neue Zeile“, „neuer Absatz“, „neuer Stichpunkt“'),
     breakBar(), text,
     h2('1 · Korrigieren'),
     btn('Mit meiner Liste prüfen', need(() => open('fix')), 'primary'),
@@ -307,8 +345,8 @@ function settingsView() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.3.0',
-  changelog: [['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.4.0',
+  changelog: [['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {} }),
   testData: () => ({
     test: true,

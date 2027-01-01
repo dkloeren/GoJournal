@@ -1,5 +1,8 @@
 # Changelog GoJournal
 
+## 0.4.0 (2027-01-01)
+- Sprachbefehle bei der Aufnahme: Komma, Punkt, Fragezeichen, Ausrufezeichen, Doppelpunkt, Semikolon, neuer Satz, neue Zeile, neuer Absatz, neuer Stichpunkt
+
 ## 0.3.0 (2027-01-01)
 - Tab-Leiste unten schmal, nur noch Icons
 - Knöpfe „Zeile“, „Punkt“ und „Absatz“ fügen an der Schreibmarke ein, auch während der Aufnahme
