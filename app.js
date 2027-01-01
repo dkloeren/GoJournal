@@ -21,7 +21,21 @@ const open = v => { Go.open = v; Go.render(); };
 const back = () => actionbar(ibtn('back', 'Zurück zum Diktat', () => { run = null; open(null); }));
 document.head.append(el('style', {}, `textarea { font:inherit; color:inherit; } textarea.journal { font-size:17px; flex:1 0 22dvh; min-height:22dvh; } #micinfo:empty { display:none; } #toast { bottom:calc(270px + env(safe-area-inset-bottom)); }
 .btn.mic .icon { width:44px; height:44px; }
-#dock .btn { display:flex; align-items:center; justify-content:center; min-height:48px; }
+#dock { flex-direction:column; gap:6px; }
+#dock[hidden], #edit[hidden] { display:none; }
+#edit { display:flex; flex-direction:column; gap:6px; }
+#dock .btn, #dock .btn:first-child { display:flex; align-items:center; justify-content:center; min-height:48px; flex:1; }
+#dock .row > .btn.icononly:not(.grow) { flex:1; }
+#dock select.grow { flex:1; min-width:0; }
+.live { position:relative; display:flex; flex-direction:column; flex:1 0 30dvh; }
+.live textarea.journal { flex:1 0 30dvh; }
+.ghost { display:none; position:absolute; inset:0; padding:12px; border:1px solid transparent; font-size:17px; line-height:1.5; white-space:pre-wrap; overflow-wrap:break-word; overflow:hidden; pointer-events:none; }
+.ghosting .ghost { display:block; }
+.ghosting textarea.journal, .ghosting textarea.journal::placeholder { color:transparent; }
+dialog.lock { width:100%; height:100%; max-width:none; max-height:none; border:0; border-radius:0; background:var(--bg); padding:32px; }
+dialog.lock[open] { display:flex; flex-direction:column; justify-content:center; gap:16px; text-align:center; }
+dialog.lock::backdrop { background:var(--bg); }
+.ghost mark { background:rgba(99,210,182,.18); color:var(--accent); border-radius:4px; }
 .returned .btn.paste { background:var(--accent); border-color:var(--accent); color:#0b0d10; animation:rec2 1.4s ease-in-out infinite; }
 .returned textarea.target { border:2px solid var(--accent); }
 @keyframes rec2 { 50% { box-shadow:0 0 0 6px rgba(99,210,182,.35) } }
@@ -32,7 +46,7 @@ Object.assign(ICONS, {
   bullet: 'M6 10a2 2 0 100 4 2 2 0 000-4zM13 12h8', pilcrow: 'M13 4v16M17 4v16M20 4H9.5a4.5 4.5 0 000 9H13',
   selectall: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 10h8M8 14h8', copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   paste: 'M9 3h6v4H9zM9 5H6v16h12V5h-3M12 10v7M9 14l3 3 3-3', keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M17 10h.01M8 14h8',
-  bolt: 'M13 2L4 14h6l-1 8 9-12h-6z', find: 'M10 4a6 6 0 100 12 6 6 0 000-12zM15 15l5 5',
+  bolt: 'M13 2L4 14h6l-1 8 9-12h-6z', pen: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3', find: 'M10 4a6 6 0 100 12 6 6 0 000-12zM15 15l5 5',
 });
 // Erklärungen nur auf Wunsch, als Blase
 const info = text => ibtn('info', 'Erklärung', () => say(text));
@@ -111,7 +125,7 @@ function toObsidian(d) {
     d.sentAt = Date.now(); Go.db.days[d.date] = t; store(d);
     const q = [t.vault && 'vault=' + encodeURIComponent(t.vault),
       'file=' + encodeURIComponent([t.folder.replace(/^\/|\/$/g, ''), clean(t.file)].filter(Boolean).join('/')), 'clipboard', 'append=true'];
-    location.href = 'obsidian://new?' + q.filter(Boolean).join('&');
+    leaveFor('obsidian://new?' + q.filter(Boolean).join('&'));
   };
   d.sentAt ? ask('Dieser Eintrag wurde schon übergeben. Noch einmal an die Notiz anhängen?', send) : send();
 }
@@ -124,6 +138,9 @@ function saveSheet() {
     })()) : null;
     const done = fn => () => { close(); fn(); };
     return [
+      el('div', { className: 'cols' },
+        input('date', { type: 'date', value: d.date, onchange: e => { d.date = e.target.value || today(); setDraft(d); redraw(); } }),
+        input('title', { placeholder: 'Titel (optional)', value: d.title, oninput: e => { d.title = e.target.value; setDraft(d); } })),
       fixed ? [row(dim(`Wird an die Notiz „${t.file}“ dieses Tages angehängt.`), btn('Anderes Ziel', () => { delete Go.db.days[d.date]; Go.save(); redraw(); }))] : [
         field('Dateiname', input('file', { value: d.file || '', placeholder: dayName(d.date), onchange: e => { d.file = e.target.value.trim(); setDraft(d); } })),
         choose('vault', 'Vault', names(s.vault)), choose('folder', 'Ordner', names(s.folder)),
@@ -132,7 +149,7 @@ function saveSheet() {
       row(btn('Kopieren', done(() => { if (store(d)) copy(markdown(d), 'Kopiert.'); }), 'grow'), btn('Als .md teilen', done(() => shareFile(d)), 'grow')),
       btn('Nur in der App', done(() => { if (store(d)) toast('Gespeichert'); })),
     ];
-  });
+  }, () => Go.render());
 }
 
 async function shareFile(d) {
@@ -149,7 +166,8 @@ const micLabel = () => !mic ? 'Aufnahme starten' : mic.stopping ? 'Wird beendet'
 function paintMic() {
   const b = document.getElementById('mic');
   document.body.classList.toggle('recording', !!mic && !mic.stopping);
-  if (b) { b.replaceChildren(icon(mic ? 'pause' : 'mic')); b.setAttribute('aria-label', micLabel()); document.getElementById('micinfo').textContent = mic?.live || micNote; }
+  if (b) { b.replaceChildren(icon(mic ? 'pause' : 'mic')); b.setAttribute('aria-label', micLabel()); document.getElementById('micinfo').textContent = micNote; }
+  paintLive();
 }
 
 // Angesagte Satzzeichen und Umbrüche. Nach Artikeln u. Ä. bleiben „Punkt“ und „Komma“ normale Wörter.
@@ -167,7 +185,7 @@ function dictate(before, heard) {
       if (literal) { out = join(out, part); command = false; return; }
       command = true;
       const br = { zeile: 0, stichpunkt: 1, absatz: 2 }[word];
-      if (br !== undefined) { out = BREAKS[br][1](out).join(''); return; }
+      if (br !== undefined) { out = BREAKS[br][2](out).join(''); return; }
       const b = out.replace(/[ \t]+$/, '');
       // Safari setzt manchmal selbst ein Zeichen: nicht verdoppeln
       if (!b || b.endsWith('\n') || b.endsWith('-')) return;
@@ -221,21 +239,37 @@ function beep() {
   } catch { /* ohne Ton */ }
 }
 
+const STRIKE = /(^|\s)streiche? das[.!]?$/i;
+// So fügt sich Gehörtes zwischen before und after ein: [Text davor samt Neuem, Einschub]
+const merge = (text, before, after) => {
+  const out = dictate(before, normalize(text));
+  return [out, /^[\p{L}\p{N}]/u.test(after) && !/\s$/.test(out) ? ' ' : ''];
+};
 function addSpoken(id, text) {
   text = text.trim();
   const d = draft();
   if (!text || d.id !== id) return;
   const ta = document.querySelector('textarea.journal');
-  const strike = /(^|\s)streiche? das[.!]?$/i;
-  const cancel = strike.test(text);
-  text = fixNames(text.replace(strike, '').trim());
+  const cancel = STRIKE.test(text);
+  text = fixNames(text.replace(STRIKE, '').trim());
   if (cancel) { if (!text && ta) undo(ta); return; } // „… streich das“ verwirft den laufenden Abschnitt
-  if (ta) remember(ta);
-  if (ta) insertAtCursor(ta, (before, after) => {
-    const out = dictate(before, normalize(text));
-    return [out, /^[\p{L}\p{N}]/u.test(after) && !/\s$/.test(out) ? ' ' : ''];
-  });
+  if (ta) { remember(ta); insertAtCursor(ta, (before, after) => merge(text, before, after)); }
   else { d.text = dictate(d.text, normalize(text)); delete d.sentAt; setDraft(d); }
+}
+// Noch Vorläufiges steht farbig in einer Ebene über dem Textfeld; gespeichert wird erst das Endgültige.
+function paintLive() {
+  const ta = document.querySelector('textarea.journal'), layer = document.querySelector('.ghost');
+  if (!ta || !layer) return;
+  const heard = fixNames((mic?.live || '').replace(STRIKE, '').trim());
+  ta.parentNode.classList.toggle('ghosting', !!heard);
+  if (!heard) return layer.replaceChildren();
+  const after = ta.value.slice(ta.selectionEnd);
+  const [out, space] = merge(heard, ta.value.slice(0, ta.selectionStart), after);
+  let from = 0;
+  while (from < out.length && out[from] === ta.value[from]) from++;
+  const fresh = el('mark', {}, out.slice(from));
+  layer.replaceChildren(out.slice(0, from), fresh, space + after, '\u200b');
+  layer.scrollTop = Math.max(ta.scrollTop, fresh.offsetTop + fresh.offsetHeight - layer.clientHeight + 12);
 }
 
 // Fügt an der Schreibmarke ein (ohne Antippen des Textes ist das das Ende). make liefert [Text davor, Einschub].
@@ -299,7 +333,7 @@ const marked = ta => ta.value.slice(ta.selectionStart, ta.selectionEnd) || ta.va
 
 // Läuft gerade ein Kurzbefehl? sent erkennt, ob er schon etwas Neues abgelegt hat.
 let waiting = null;
-const done = () => { waiting = null; document.body.classList.remove('returned'); };
+const done = () => { waiting = null; document.body.classList.remove('returned'); paintEdit(); };
 document.addEventListener('visibilitychange', () => {
   if (!waiting) return;
   if (document.hidden) waiting.left = true;
@@ -320,7 +354,7 @@ async function runShortcut(place, text, extra = {}) {
   const sent = k.input ? [k.task?.replace('{namen}', () => names), text].filter(Boolean).join('\n\n') : null;
   if (k.input && !await copy(sent)) return;
   done(); waiting = { place, sent, ...extra };
-  location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(k.name) + (k.input ? '&input=clipboard' : '');
+  leaveFor('shortcuts://run-shortcut?name=' + encodeURIComponent(k.name) + (k.input ? '&input=clipboard' : ''));
 }
 // Auswahl, welcher Kurzbefehl an dieser Stelle läuft.
 function shortcutRow(place, run, ...more) {
@@ -349,8 +383,7 @@ function tools(ta) {
       done(); remember(ta);
       insertAtCursor(ta, before => [before + t, '']);
     }, 'grow paste'),
-    tool('keyboard', 'Tastatur ein oder aus', () => keyboard(ta)),
-    shortcuts().length ? ibtn('bolt', 'Kurzbefehl ausführen', () => runOnDraft(ta), 'grow') : null);
+    tool('keyboard', 'Tastatur ein oder aus', () => keyboard(ta)));
 }
 // Kurzbefehl im Diktat: ohne Markierung gilt der ganze Text als Eingabe und wird beim Einsetzen ersetzt.
 function runOnDraft(ta) {
@@ -362,14 +395,28 @@ function runOnDraft(ta) {
   runShortcut('write', marked(ta), { value: ta.value, range: [ta.selectionStart, ta.selectionEnd] });
 }
 
-// Feste Leiste über den Tabs, nur im Diktat.
+// Feste Leiste über den Tabs, nur im Diktat. Bearbeiten erscheint bei markiertem Text oder über den Stift.
+let editing = false;
 function paintDock(show) {
   let dock = document.getElementById('dock');
   if (!dock) document.getElementById('bar').before(dock = el('div', { id: 'dock', className: 'breaks' }));
   dock.hidden = !show;
   if (!show) return;
-  dock.replaceChildren(...breakKeys());
+  const ta = document.querySelector('textarea.journal');
+  const panel = el('div', { id: 'edit' }, tools(ta), shortcutRow('write', () => runOnDraft(ta)));
+  const pen = tool('pen', 'Text bearbeiten', () => { editing = !editing; paintEdit(); }, '');
+  pen.id = 'pen';
+  dock.replaceChildren(panel, row(...breakKeys(), pen));
+  ['select', 'click', 'input'].forEach(n => ta.addEventListener(n, paintEdit));
+  paintEdit();
 }
+function paintEdit() {
+  const ta = document.querySelector('textarea.journal'), panel = document.getElementById('edit');
+  if (!ta || !panel) return;
+  panel.hidden = !(editing || ta.selectionStart !== ta.selectionEnd || waiting?.place === 'write');
+  document.getElementById('pen')?.classList.toggle('primary', !panel.hidden);
+}
+document.addEventListener('selectionchange', paintEdit);
 
 function toggleMic(d) {
   if (mic) { mic.stopping ? mic.end() : mic.stop(); return; }
@@ -378,7 +425,7 @@ function toggleMic(d) {
   if (!SR) { micNote = failed; return paintMic(); }
   setDraft(d); prepareSound();
   if (navigator.audioSession) navigator.audioSession.type = 'auto';
-  const m = mic = { live: 'Ich höre zu …', stopping: false };
+  const m = mic = { live: '', stopping: false };
   let r, pending = '', silent = 0, open = [], taken = [];
   m.end = (note = '') => {
     if (mic !== m) return;
@@ -393,7 +440,7 @@ function toggleMic(d) {
   m.flush = () => {
     addSpoken(d.id, pending); pending = '';
     open.forEach(([i, words]) => { taken[i] = words; });
-    open = []; m.live = 'Ich höre zu …'; paintMic();
+    open = []; m.live = ''; paintMic();
   };
   m.stop = () => {
     m.stopping = true; r.stop(); paintMic();
@@ -410,7 +457,7 @@ function toggleMic(d) {
         if (e.results[i].isFinal) addSpoken(d.id, t);
         else { pending = join(pending, t); open.push([i, words.length]); }
       }
-      m.live = pending || 'Ich höre zu …'; paintMic();
+      m.live = pending; paintMic();
     };
     r.onerror = e => { if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(e.error)) m.end(failed); };
     // Safari beendet nach Sprechpausen selbst; dann neu starten, aber nicht endlos.
@@ -437,32 +484,79 @@ document.addEventListener('click', e => {
 }, true);
 document.addEventListener('visibilitychange', () => { if (document.hidden) mic?.end('Aufnahme beendet.'); });
 
+// ---------- Sperre: Face ID per Passkey. Nur Sichtschutz, die Daten werden nicht verschlüsselt. ----------
+// Liegt außerhalb der Daten: gilt auch im Testmodus und kommt nie über einen Import herein.
+const LOCK = 'gojournal.lock', PASS = 'gojournal.pass', GRACE = 2 * 60e3;
+const lockId = () => localStorage.getItem(LOCK);
+const random = n => crypto.getRandomValues(new Uint8Array(n));
+async function newPasskey() {
+  const c = await navigator.credentials.create({ publicKey: {
+    challenge: random(32), rp: { name: 'GoJournal' }, timeout: 60000,
+    user: { id: new TextEncoder().encode('gojournal-lock'), name: 'GoJournal', displayName: 'GoJournal Sperre' },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+  } });
+  localStorage.setItem(LOCK, btoa(String.fromCharCode(...new Uint8Array(c.rawId))));
+}
+const verify = () => navigator.credentials.get({ publicKey: { challenge: random(32), userVerification: 'required', timeout: 60000,
+  allowCredentials: [{ type: 'public-key', id: Uint8Array.from(atob(lockId()), c => c.charCodeAt(0)) }] } });
+function lock() {
+  if (!lockId() || !window.PublicKeyCredential || document.querySelector('dialog.lock')) return;
+  let busy = false;
+  const unlock = async how => {
+    if (busy) return;
+    busy = true;
+    try { await how(); d.dataset.ok = '1'; d.close(); d.remove(); } catch { /* abgebrochen: bleibt gesperrt */ }
+    busy = false;
+  };
+  const d = el('dialog', { className: 'lock', oncancel: e => e.preventDefault(), onclose: () => { if (!d.dataset.ok) d.showModal(); } },
+    el('h1', {}, 'GoJournal'), btn('Mit Face ID öffnen', () => unlock(verify), 'primary'),
+    // Auch das verlangt Face ID oder den Gerätecode: niemand sperrt sich aus, Fremde kommen nicht rein.
+    btn('Passkey gelöscht? Neu einrichten', () => unlock(newPasskey)));
+  document.body.append(d); d.showModal();
+  unlock(verify);
+}
+// Kurz weg (Kurzbefehl, Obsidian) sperrt nicht.
+const leaveFor = url => { localStorage.setItem(PASS, Date.now()); location.href = url; };
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  localStorage.removeItem(PASS);
+  if (hiddenAt && Date.now() - hiddenAt > GRACE) lock();
+});
+function lockSettings() {
+  if (!window.PublicKeyCredential) return [];
+  return [
+    heading('Sperre', 'Face ID beim Öffnen und nach mehr als 2 Minuten im Hintergrund. Schlägt Face ID fehl, geht der Gerätecode. Die Daten werden nicht verschlüsselt.'),
+    lockId()
+      ? btn('Face-ID-Sperre ausschalten', async () => { try { await verify(); } catch { return; } localStorage.removeItem(LOCK); Go.render(); })
+      : btn('Face-ID-Sperre einrichten', async () => { try { await newPasskey(); } catch { return say('Die Sperre wurde nicht eingerichtet.'); } Go.render(); toast('Sperre ist aktiv'); }),
+  ];
+}
+
 const QUESTIONS = ['Was war heute das Beste?', 'Was hat dich beschäftigt?', 'Worauf bist du stolz?', 'Was hast du gelernt?', 'Mit wem hattest du eine gute Zeit?', 'Was nimmst du dir für morgen vor?'];
 function write() {
   const d = draft();
-  const date = input('date', { type: 'date', value: d.date, onchange: e => { d.date = e.target.value || today(); setDraft(d); Go.render(); } });
-  const title = input('title', { placeholder: 'Titel (optional)', value: d.title, oninput: e => { d.title = e.target.value; setDraft(d); } });
   const text = editor(el('textarea', { className: 'journal target', 'aria-label': 'Journaltext', placeholder: 'Aufnehmen oder einsetzen …',
     value: d.text, oninput: e => { if (e.isTrusted) history = []; d.text = e.target.value; delete d.sentAt; setDraft(d); } }));
   text.addEventListener('beforeinput', enterKey);
+  text.addEventListener('scroll', () => { const g = text.nextSibling; if (g) g.scrollTop = text.scrollTop; });
   const need = fn => () => { d.text.trim() ? fn() : say('Noch kein Text.'); };
   const step = (pic, label, fn) => ibtn(pic, label, need(fn), 'grow');
   const fresh = () => {
     const saved = Go.db.entries.find(e => e.id === d.id);
-    setDraft(blank()); skipped = []; history = []; done(); Go.render();
+    setDraft(blank()); skipped = []; history = []; editing = false; done(); Go.render();
     if (d.text.trim() && saved?.text !== d.text) toast('Entwurf verworfen', () => { setDraft(d); Go.render(); });
   };
   return [
-    row(el('h1', {}, 'Diktat'), shortcutPick('write') || el('span', { className: 'grow' }), info('Befehle beim Sprechen: „Punkt“, „Komma“, „Fragezeichen“, „neuer Satz“, „neue Zeile“, „neuer Stichpunkt“, „neuer Absatz“ oder „neuer Abschnitt“, „streich das“. In einem Stichpunkt beginnt „neue Zeile“ den nächsten. Die Aufnahme nutzt die Spracherkennung von Safari, dabei kann Audio an Apple gehen. Beim Tastatur-Mikrofon setzt „Korrigieren“ die Befehle um. Ein Tipp in den Text markiert das Wort, Sprache ersetzt die Markierung. Ein zweiter Tipp setzt nur die Schreibmarke. Die Tastatur kommt nur über ihren Knopf.')),
-    el('div', { className: 'cols' }, date, title),
+    row(el('h1', {}, 'Diktat'), el('span', { className: 'grow dim' }, [d.date !== today() && fmtDate(d.date), d.title].filter(Boolean).join(' · ')),
+      ibtn('plus', 'Neuer Eintrag', fresh), info('Befehle beim Sprechen: „Punkt“, „Komma“, „Fragezeichen“, „neuer Satz“, „neue Zeile“, „neuer Stichpunkt“, „neuer Absatz“, „streich das“. Ein Tipp in den Text markiert das Wort, Sprache ersetzt die Markierung. Bei markiertem Text oder über den Stift erscheinen Markieren, Kopieren, Einsetzen, Tastatur und Kurzbefehl. Datum und Titel stellst du beim Speichern ein. Die Aufnahme nutzt die Spracherkennung von Safari, dabei kann Audio an Apple gehen.')),
     settings().prompt ? dim(QUESTIONS[new Date(d.date).getDate() % QUESTIONS.length]) : null,
-    text,
-    tools(text),
-    el('div', { id: 'micinfo', className: 'dim', role: 'status' }, mic?.live || micNote),
+    el('div', { className: 'live' }, text, el('div', { className: 'ghost', 'aria-hidden': 'true' })),
+    el('div', { id: 'micinfo', className: 'dim', role: 'status' }, micNote),
     row(step('wand', 'Korrigieren', () => open('fix')), step('save', 'Speichern', saveSheet),
       step('spark', 'KI und Anonymisieren', () => { run = { extra: [], keep: new Set(), seed: Math.floor(Math.random() * 900), task: 'Zusammenfassen' }; open('anon'); })),
-    actionbar(ibtn('plus', 'Neuer Eintrag', fresh, 'tall'),
-      window.GO_ARTIFACT ? null : el('button', { type: 'button', id: 'mic', className: 'btn mic grow tall', 'aria-label': micLabel(), onmousedown: keep, onclick: () => { micNote = ''; toggleMic(d); } }, icon(mic ? 'pause' : 'mic'))),
+    window.GO_ARTIFACT ? null : actionbar(el('button', { type: 'button', id: 'mic', className: 'btn mic grow tall', 'aria-label': micLabel(), onmousedown: keep, onclick: () => { micNote = ''; toggleMic(d); } }, icon(mic ? 'pause' : 'mic'))),
   ];
 }
 
@@ -619,6 +713,7 @@ function settingsView() {
     ], 'Einstellungen speichern', v => { Object.entries(v).forEach(([k, x]) => set(k, x)); toast('Gespeichert'); }),
     el('label', { className: 'card' }, el('span', { className: 'grow' }, 'Leitfrage anzeigen'),
       el('input', { type: 'checkbox', className: 'check', checked: s.prompt, onchange: e => set('prompt', e.target.checked) })),
+    ...lockSettings(),
     ...shortcutSettings(),
     heading('Anleitungen', 'Kurzbefehl anlegen (je Name einmal): In „Kurzbefehle“ auf +, den Namen genau wie oben vergeben. 1. Aktion „Modell verwenden“, Modell „Auf dem Gerät“, als Anfrage „Kurzbefehleingabe“. 2. Aktion „In die Zwischenablage kopieren“ mit der Antwort. Den Auftrag schickt GoJournal mit. Diktat verbessern: Namen als Kontakte mit phonetischem Vornamen anlegen und unter Einstellungen › Allgemein › Tastatur › Textersetzung Kürzel anlegen.'),
   ];
@@ -645,8 +740,8 @@ function shortcutSettings() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.7.1',
-  changelog: [['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.8.0',
+  changelog: [['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {}, days: {} }),
   testData: () => ({
     test: true,
@@ -666,3 +761,5 @@ Go.start({
     list: listView,
   },
 });
+if (!(Date.now() - localStorage.getItem(PASS) < GRACE)) lock();
+localStorage.removeItem(PASS);

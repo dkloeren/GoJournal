@@ -1,5 +1,13 @@
 # Changelog GoJournal
 
+## 0.8.0 (2027-01-01)
+- Face-ID-Sperre per Passkey (unter Mehr einrichten): Sichtschutz ohne Verschlüsselung, Gnadenfrist 2 Minuten
+- Fehler aus 0.7.x behoben: gesprochenes „neue Zeile“, „neuer Stichpunkt“ und „neuer Absatz“ brachen die Übernahme ab
+- Beim Diktieren steht der Text sofort im Textfeld, Vorläufiges farbig; keine zweite Vorschau darunter
+- Bearbeiten (Markieren, Kopieren, Einsetzen, Tastatur, Kurzbefehl) nur bei markiertem Text oder über den Stift
+- Kurzbefehl-Auswahl nicht mehr in der Kopfzeile, sondern in der Bearbeiten-Leiste
+- Datum und Titel im Speichern-Blatt, „Neuer Eintrag“ oben rechts, Mikrofon über die ganze Breite
+
 ## 0.7.1 (2027-01-01)
 - Begriffe-Kurzbefehl liefert auch Daten und Zahlen; Daten kommen in die Liste, Zahlen werden nur im aktuellen Durchlauf ersetzt
 - Keine doppelten Einträge (auch nicht über bekannte Hörfehler)
