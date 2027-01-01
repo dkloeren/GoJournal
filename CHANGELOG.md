@@ -1,5 +1,8 @@
 # Changelog GoJournal
 
+## 0.10.3 (2027-01-01)
+- Kurzbefehl wird ohne `input=clipboard` gestartet, wie ein Start von Hand; er holt sich die Zwischenablage selbst (Aktion „Zwischenablage abrufen“)
+
 ## 0.10.2 (2027-01-01)
 - Anonymisieren und Korrigieren: Feld zum Einsetzen von Hand (lange drücken), ohne Auslesen der Zwischenablage
 - Kurzbefehl-Anleitung: „In die Zwischenablage kopieren“ ist eine eigene Aktion, Ausgeben reicht nicht
