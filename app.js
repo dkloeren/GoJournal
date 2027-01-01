@@ -44,15 +44,92 @@ async function shareFile(d) {
   else copy(markdown(d), 'Teilen ist hier nicht möglich. Der Text liegt in der Zwischenablage.');
 }
 
+// Spracherkennung (Safari). mic: null = aus, sonst die laufende Aufnahme.
+let mic = null, micNote = '';
+const join = (a, b) => !b ? a : a && !/\s$/.test(a) ? `${a} ${b}` : a + b;
+const micLabel = () => !mic ? '🎙️ Aufnahme starten' : mic.stopping ? '… wird übertragen' : '⏹ Aufnahme stoppen';
+
+function paintMic() {
+  const b = document.getElementById('mic');
+  document.body.classList.toggle('recording', !!mic && !mic.stopping);
+  if (b) { b.textContent = micLabel(); document.getElementById('micinfo').textContent = mic?.live || micNote; }
+}
+
+function addSpoken(id, text) {
+  text = text.trim();
+  const d = draft();
+  if (!text || d.id !== id) return;
+  const ta = document.querySelector('textarea.journal');
+  if (ta) { ta.value = join(ta.value, text); ta.dispatchEvent(new Event('input')); ta.scrollTop = ta.scrollHeight; }
+  else { d.text = join(d.text, text); delete d.sentAt; setDraft(d); }
+}
+
+function toggleMic(d) {
+  if (mic) { mic.stopping ? mic.end() : mic.stop(); return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const failed = 'Spracherkennung klappt hier nicht. Bitte das 🎤 der Tastatur benutzen.';
+  if (!SR) { micNote = failed; return paintMic(); }
+  setDraft(d);
+  if (navigator.audioSession) navigator.audioSession.type = 'auto';
+  const m = mic = { live: 'Ich höre zu …', stopping: false };
+  let r, pending = '', silent = 0;
+  m.end = (note = '') => {
+    if (mic !== m) return;
+    clearTimeout(m.timer); addSpoken(d.id, pending); pending = '';
+    mic = null; micNote = note; r.onresult = r.onend = r.onerror = null; r.abort(); paintMic();
+  };
+  m.stop = () => {
+    m.stopping = true; r.stop(); paintMic();
+    m.timer = setTimeout(m.end, 5000); // falls Safari das Ende nie meldet
+  };
+  const listen = () => {
+    r = new SR();
+    Object.assign(r, { lang: 'de-DE', continuous: true, interimResults: true });
+    r.onresult = e => {
+      silent = 0; pending = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        e.results[i].isFinal ? addSpoken(d.id, t) : pending += t;
+      }
+      m.live = pending || 'Ich höre zu …'; paintMic();
+    };
+    r.onerror = e => { if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(e.error)) m.end(failed); };
+    // Safari beendet nach Sprechpausen selbst; dann neu starten, aber nicht endlos.
+    r.onend = () => {
+      addSpoken(d.id, pending); pending = '';
+      if (m.stopping) m.end();
+      else if (++silent > 4) m.end('Aufnahme nach längerer Stille beendet.');
+      else try { listen(); } catch { m.end('Aufnahme beendet. Zum Weitersprechen erneut tippen.'); }
+    };
+    r.start();
+  };
+  try { listen(); } catch { m.end(failed); }
+  paintMic();
+}
+
+// Während der Aufnahme stoppt jeder andere Knopf zuerst das Mikrofon, damit kein Text verloren geht.
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!mic || !b || b.id === 'mic' || b.closest('dialog')) return;
+  e.preventDefault(); e.stopPropagation();
+  if (!mic.stopping) mic.stop();
+  micNote = 'Aufnahme wird beendet. Danach bitte noch einmal tippen.';
+}, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden) mic?.end('Aufnahme beendet.'); });
+
 function write() {
   const d = draft();
   const date = input('date', { type: 'date', value: d.date, onchange: e => { d.date = e.target.value || today(); setDraft(d); } });
   const title = input('title', { placeholder: 'Titel (optional)', value: d.title, oninput: e => { d.title = e.target.value; setDraft(d); } });
-  const text = el('textarea', { className: 'journal', 'aria-label': 'Journaltext', placeholder: 'Hier tippen, dann das Mikrofon auf der Tastatur wählen und diktieren …',
+  const text = el('textarea', { className: 'journal', 'aria-label': 'Journaltext', placeholder: 'Aufnahme starten oder hier tippen …',
     value: d.text, oninput: e => { d.text = e.target.value; delete d.sentAt; setDraft(d); } });
   const need = fn => () => { d.text.trim() ? fn() : say('Noch kein Text.'); };
   return [
-    h1('Diktat'), el('div', { className: 'cols' }, date, title), text,
+    h1('Diktat'), el('div', { className: 'cols' }, date, title),
+    window.GO_ARTIFACT ? dim('Zum Diktieren das 🎤 der Tastatur benutzen. Den Aufnahme-Knopf gibt es nur in der PWA.')
+      : [el('button', { type: 'button', id: 'mic', className: 'btn mic', onclick: () => { micNote = ''; toggleMic(d); } }, micLabel()),
+        el('div', { id: 'micinfo', className: 'dim', role: 'status' }, mic?.live || micNote)],
+    text,
     h2('1 · Korrigieren'),
     btn('Mit meiner Liste prüfen', need(() => open('fix')), 'primary'),
     h2('2 · Speichern'),
@@ -191,6 +268,7 @@ function settingsView() {
     h2('Kurzbefehl für Apple-KI'),
     dim('In der App „Kurzbefehle“ neu anlegen, mit dem Namen von oben: 1. Aktion „Modell verwenden“, Modell „Auf dem Gerät“, als Anfrage die Kurzbefehleingabe. 2. Aktion „In die Zwischenablage kopieren“ mit der Antwort des Modells. Danach zurück zu GoJournal wechseln und das Ergebnis einfügen.'),
     h2('Diktat verbessern'),
+    dim('Der Aufnahme-Knopf nutzt die Spracherkennung von Safari. Dabei kann Audio an Apple übertragen werden.'),
     dim('Namen als Kontakte anlegen, bei schwierigen Namen mit phonetischem Vornamen. Unter Einstellungen › Allgemein › Tastatur › Textersetzung eigene Kürzel anlegen. Bestätigte Korrekturen merkt sich GoJournal selbst.'),
     window.GO_ARTIFACT ? dim('Artefakt-Ansicht: Obsidian und Kurzbefehle lassen sich von hier eventuell nicht öffnen. Dafür die PWA nutzen.') : null,
   ];
@@ -198,8 +276,8 @@ function settingsView() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.1.0',
-  changelog: [['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.2.0',
+  changelog: [['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {} }),
   testData: () => ({
     test: true,

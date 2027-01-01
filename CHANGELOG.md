@@ -1,4 +1,7 @@
 # Changelog GoJournal
 
+## 0.2.0 (2027-01-01)
+- Großer Aufnahme-Knopf: Spracherkennung starten und stoppen, deutlich sichtbar, Text erscheint beim Sprechen
+
 ## 0.1.0 (2027-01-01)
 - Erste Version mit Testmodus, Export/Import (gosuite-Format 1) und Sicherungen in der App
