@@ -1,5 +1,15 @@
 # Changelog GoJournal
 
+## 0.9.0 (2027-01-01)
+- Neuer Eintrag und Öffnen eines Eintrags fragen nach, wenn der Text noch nicht gespeichert ist
+- Verworfene und überschriebene Fassungen (die letzten 10) unter „Einträge“ zurückholbar
+- Fehler behoben: Text im Textfeld war fett (Antwortfeld zusätzlich zu groß)
+- Speichern rechts neben dem Mikrofon; im Blatt unten „Lokal“ und „Obsidian“, Kopieren und Teilen unter „Weitere Möglichkeiten“
+- Korrigieren und KI erscheinen im Bearbeiten-Zustand
+- Dateiname, Titel und Speicherstand neben „Diktat“
+- Rückgängig nur aktiv, wenn es etwas rückgängig zu machen gibt
+- Fehler behoben: Bearbeiten ließ sich bei markiertem Text oder nach einem Kurzbefehl nicht schließen
+
 ## 0.8.1 (2027-01-01)
 - „Zwischenablage ist leer“ trotz Ergebnis: liest jetzt auch formatierten Text (HTML), nennt sonst Formate und Fehler
 - Testanzeige für die Zwischenablage (Anonymisieren und Mehr)
