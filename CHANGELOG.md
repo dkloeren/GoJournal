@@ -1,5 +1,10 @@
 # Changelog GoJournal
 
+## 0.10.4 (2027-01-01)
+- Namenssuche schickt immer den JSON-Auftrag mit, auch wenn dort ein anderer Kurzbefehl gewählt ist
+- Anonymisieren › Finden: „Auftrag + Text kopieren“ für den Start von Hand und Anzeige, was der Kurzbefehl bekommt
+- Meldung, wenn statt der Namen nur der Text zurückkommt
+
 ## 0.10.3 (2027-01-01)
 - Kurzbefehl wird ohne `input=clipboard` gestartet, wie ein Start von Hand; er holt sich die Zwischenablage selbst (Aktion „Zwischenablage abrufen“)
 
