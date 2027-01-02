@@ -1,5 +1,8 @@
 # Changelog GoJournal
 
+## 0.15.2 (2027-01-02)
+- Unter ⋯ öffnet „Änderungen ansehen“ ein eigenes Fenster; ältere Versionen sind eingeklappt
+
 ## 0.15.1 (2027-01-02)
 - KI-Bearbeitung: Auch im Klartext sind die Wörter, die ersetzt werden, dezent umrahmt
 - Angetippte oder gezogene Wörter sind sofort farblich gekennzeichnet, auch während der Kategorie-Auswahl

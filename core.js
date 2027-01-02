@@ -313,7 +313,11 @@ const Go = {
         }),
         testMode ? btn('Testdaten zurücksetzen', () => { Go.db = migrate(cfg.testData()); Go.open = null; save(); cfg.onModeChange?.(); render(); }) : null,
         h2('Version ' + cfg.version),
-        cfg.changelog.map(([v, date, text]) => dim(`${v} (${date}): ${text}`)),
+        btn('Änderungen ansehen', () => sheet('Änderungen', () => {
+          const entry = ([v, date, text]) => dim(`${v} (${date}): ${text}`);
+          const [latest, ...older] = cfg.changelog;
+          return [entry(latest), older.length ? el('details', {}, el('summary', { className: 'btn' }, `Ältere Versionen (${older.length})`), el('div', { className: 'form' }, older.map(entry))) : null];
+        })),
         window.GO_ARTIFACT ? null : [h2('Andere Go-Apps'), others],
         actionbar(btn('Backup exportieren', exportData, 'primary grow')),
       ];
