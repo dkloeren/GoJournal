@@ -1,5 +1,9 @@
 # Changelog GoJournal
 
+## 0.22.0 (2027-01-02)
+- Tastatur-Knopf schwebt links unten im Textfeld, sichtbar bei Schreibmarke oder Markierung
+- Sprung-Pfeile stehen links und rechts in der Werkzeugreihe (Stift)
+
 ## 0.21.0 (2027-01-02)
 - Diktat: Rückgängig und Wiederholen als zweigeteilter Knopf
 - H, B, I erscheinen nur bei Markierung als dezente runde Knöpfe über dem unteren Rand des Textfelds
