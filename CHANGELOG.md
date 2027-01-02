@@ -1,5 +1,10 @@
 # Changelog GoJournal
 
+## 0.21.0 (2027-01-02)
+- Diktat: Rückgängig und Wiederholen als zweigeteilter Knopf
+- H, B, I erscheinen nur bei Markierung als dezente runde Knöpfe über dem unteren Rand des Textfelds
+- Die Sprung-Pfeile schweben links unten im Textfeld
+
 ## 0.20.1 (2027-01-02)
 - Liste: keine Pop-ups mehr beim Ändern und Löschen; Gelöschtes holt der Pfeil im Kopf der Liste zurück
 
