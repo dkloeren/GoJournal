@@ -122,6 +122,11 @@ function mdEditor({ value = '', placeholder = '', label = '', onEnter } = {}) {
     selectionEnd: { get: () => { readSelection(); return end; }, set: v => { readSelection(); select(Math.min(start, v), v); } },
   });
   box.setSelectionRange = (a, b) => select(a, b);
+  // Textposition unter einem Punkt auf dem Bildschirm
+  box.offsetAt = (x, y) => {
+    const r = document.caretRangeFromPoint?.(x, y);
+    return r && inside(r.startContainer) ? offsetOf(r.startContainer, r.startOffset) : null;
+  };
   box.setRangeText = (piece, a, b, mode) => {
     readSelection();
     a ??= start; b ??= end;

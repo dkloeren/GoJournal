@@ -1,5 +1,11 @@
 # Changelog GoJournal
 
+## 0.16.2 (2027-01-02)
+- Auf ein Wort drücken und waagerecht ziehen markiert alle überstrichenen Wörter
+
+## 0.16.1 (2027-01-02)
+- Doppeltipp im Textfeld markiert den ganzen Listenpunkt oder Absatz
+
 ## 0.16.0 (2027-01-02)
 - Textfeld im Diktat stellt Markdown dar: hängender Einzug bei Listen, Überschriften, fett, kursiv, Zitat; die Zeichen bleiben dezent sichtbar
 - Beim Bearbeiten: Knöpfe für Überschrift, Fett und Kursiv; Enter setzt Listen fort
