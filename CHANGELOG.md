@@ -1,5 +1,9 @@
 # Changelog GoJournal
 
+## 0.15.3 (2027-01-02)
+- „Liste“ und „Ersetzte Wörter“: nach Kategorien gruppiert, alphabetisch, mit Filtern je Kategorie samt Anzahl
+- „Liste“: Die Kategorien zum Anlegen erscheinen erst beim Tippen
+
 ## 0.15.2 (2027-01-02)
 - Unter ⋯ öffnet „Änderungen ansehen“ ein eigenes Fenster; ältere Versionen sind eingeklappt
 

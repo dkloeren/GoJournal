@@ -36,6 +36,11 @@ textarea.result { min-height:30dvh; }
 #bar .btn.tall, #bar .btn.mic { min-height:72px; border-radius:22px; }
 #bar .btn.mic .icon { width:34px; height:34px; }
 .token.soft { background:color-mix(in srgb, var(--accent) 16%, transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); color:var(--text); font-size:inherit; font-weight:inherit; }
+.form[hidden] { display:none; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; }
+.chip { background:var(--card); border:1px solid var(--line); border-radius:18px; min-height:36px; padding:6px 12px; font-size:13px; }
+.chip.on { background:var(--accent); border-color:var(--accent); color:#0b0d10; font-weight:700; }
+.card.slim { padding:8px 12px; }
 .preview.anon .picked { background:color-mix(in srgb, var(--accent) 28%, transparent); color:var(--accent); border-radius:4px; }
 .seg.kinds { grid-template-columns:repeat(3,1fr); }
 .seg.three button, .seg.kinds button { min-height:44px; color:var(--text); }
@@ -878,6 +883,17 @@ function mark(d, word) {
     el('div', { className: 'cols' }, STORED_KINDS.map(kind => btn(kind, () => { close(); replaceNow(d, word, kind); }))),
   ], () => document.querySelectorAll('.preview.anon .picked').forEach(n => n.classList.remove('picked')));
 }
+// Filter nach Kategorie mit Anzahl; ohne Filter alle, je Kategorie unter einer Überschrift und alphabetisch.
+function byKind(items, active, name, render, onpick) {
+  const count = k => items.filter(x => x.kind === k).length;
+  const kinds = Object.keys(KINDS).filter(count);
+  if (!kinds.includes(active)) active = null;
+  const chip = (label, kind) => el('button', { type: 'button', className: 'chip' + (active === kind ? ' on' : ''), onclick: () => onpick(kind) }, label);
+  return [
+    kinds.length > 1 ? el('div', { className: 'chips' }, chip(`Alle ${items.length}`, null), kinds.map(k => chip(`${k} ${count(k)}`, k))) : null,
+    (active ? [active] : kinds).map(k => [h2(k), items.filter(x => x.kind === k).sort((a, b) => name(a).localeCompare(name(b), 'de')).map(render)]),
+  ];
+}
 // Alle ersetzten Wörter dieses Textes, je Wort ein Schalter.
 function replacedWords(d) {
   const a = anonymize(d.text, Go.db.list.filter(isAnon), [], keptOff(), 0);
@@ -887,13 +903,14 @@ function replacedWords(d) {
   return [...found.values()];
 }
 function wordsSheet(d) {
-  sheet('Ersetzte Wörter', () => {
+  let only = null;
+  sheet('Ersetzte Wörter', (close, redraw) => {
     const list = replacedWords(d);
     return [
       list.length ? null : dim('In diesem Text wird nichts ersetzt.'),
-      list.map(w => el('label', { className: 'card' }, el('span', { className: 'grow' }, w.str, dim(w.kind)),
+      byKind(list, only, w => w.str, w => el('label', { className: 'card slim' }, el('span', { className: 'grow' }, w.str),
         el('input', { type: 'checkbox', className: 'check', 'aria-label': `${w.str} ersetzen`, checked: !run.keep.has(w.str.toLowerCase()),
-          onchange: e => { setKeep(d, w.str, !e.target.checked); Go.render(); } }))),
+          onchange: e => { setKeep(d, w.str, !e.target.checked); Go.render(); } })), k => { only = k; redraw(); }),
     ];
   });
 }
@@ -1075,6 +1092,7 @@ function entries() {
   ];
 }
 
+let listKind = null;
 function listView() {
   const e = Go.db.list.find(x => x.id === Go.open);
   if (e) return [
@@ -1096,10 +1114,10 @@ function listView() {
   const field1 = input('term', { placeholder: 'Suchen oder neu eintragen', autocapitalize: 'words', autocorrect: 'off' });
   const draw = () => {
     const q = field1.value.trim().toLowerCase();
-    box.replaceChildren(...[...Go.db.list].filter(x => [x.term, ...(x.aliases || [])].some(t => t.toLowerCase().includes(q)))
-      .sort((a, b) => a.term.localeCompare(b.term, 'de'))
-      .map(x => el('div', { className: 'card tap', onclick: () => open(x.id) },
-        el('span', { className: 'grow' }, x.term, dim([x.kind, ...(x.aliases || [])].join(' · '))), anonSwitch(x))));
+    const hits = Go.db.list.filter(x => [x.term, ...(x.aliases || [])].some(t => t.toLowerCase().includes(q)));
+    box.replaceChildren(...byKind(hits, listKind, x => x.term, x => el('div', { className: 'card tap slim', onclick: () => open(x.id) },
+      el('span', { className: 'grow' }, x.term, x.aliases?.length ? dim(x.aliases.join(' · ')) : null), anonSwitch(x)),
+      k => { listKind = k; draw(); }).flat(Infinity).filter(Boolean));
   };
   const add = kind => {
     const term = field1.value.trim();
@@ -1110,11 +1128,14 @@ function listView() {
   field1.addEventListener('input', debounce(draw));
   const kinds = seg(STORED_KINDS, null, add);
   kinds.classList.add('kinds');
+  // Die Kategorien zum Anlegen erscheinen erst, wenn etwas im Feld steht.
+  const adding = el('div', { className: 'form', hidden: true }, dim('Neu eintragen als:'), kinds);
+  field1.addEventListener('input', () => { adding.hidden = !field1.value.trim(); });
   draw();
   return [
     row(el('h1', { className: 'grow' }, 'Liste'), info(`Eine Liste für beides: Jeder Eintrag verbessert die Korrektur. Mit Haken wird er in der KI-Bearbeitung auch ersetzt (Begriffe sind ohne Haken). Fest eingebaut sind außerdem ${STD_TERMS.length} Kletterbegriffe (bleiben stehen), ${STD_PLACES.length} Orte und ${STD_NAMES.length} Vornamen (werden ersetzt).`)),
     field1,
-    dim('Neu eintragen als:'), kinds,
+    adding,
     btn('Wörter importieren', termsSheet),
     dim('Haken = in der KI-Bearbeitung ersetzen'),
     box,
@@ -1160,8 +1181,8 @@ function shortcutSettings() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.15.2',
-  changelog: [['0.15.2', '2027-01-02', 'Änderungen in eigenem Fenster, ältere eingeklappt.'], ['0.15.1', '2027-01-02', 'Ersetzte Wörter im Klartext umrahmt, Markiertes sofort gekennzeichnet.'], ['0.15.0', '2027-01-02', 'KI-Bearbeitung neu, Diktat entschlackt, Einträge mit Auswahl, Kurzbefehl und Vault.'], ['0.14.1', '2027-01-02', 'Menü bis ganz unten (Statusleiste nicht mehr durchscheinend).'], ['0.14.0', '2027-01-02', 'Während der Aufnahme löscht der linke Knopf Markierung oder letztes Wort.'], ['0.13.1', '2027-01-02', 'Text im Diktat dünner und kleiner, mit und ohne Mikrofon gleich.'], ['0.13.0', '2027-01-01', 'Anonymisieren aufgeräumt, Wörter ziehen, „Neue Wörter“; Speichern, Mikrofon, Stift unten.'], ['0.12.0', '2027-01-01', 'Knöpfe reagieren zuverlässiger, untere Leiste bleibt unten.'], ['0.11.2', '2027-01-01', 'Liste erkennt beide Apostroph-Arten; Zurücksetzen nutzt die Schreibweise der Liste.'], ['0.11.1', '2027-01-01', 'Anzeige zeigt genau den Text in der Zwischenablage.'], ['0.11.0', '2027-01-01', 'Kurzbefehle wahlweise mit Klartext oder anonym, eigener Reiter Anonymisieren, Knöpfe verschiebbar, Hilfe bei blockierter Spracherkennung.'], ['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.15.3',
+  changelog: [['0.15.3', '2027-01-02', 'Wortlisten nach Kategorien gruppiert und filterbar.'], ['0.15.2', '2027-01-02', 'Änderungen in eigenem Fenster, ältere eingeklappt.'], ['0.15.1', '2027-01-02', 'Ersetzte Wörter im Klartext umrahmt, Markiertes sofort gekennzeichnet.'], ['0.15.0', '2027-01-02', 'KI-Bearbeitung neu, Diktat entschlackt, Einträge mit Auswahl, Kurzbefehl und Vault.'], ['0.14.1', '2027-01-02', 'Menü bis ganz unten (Statusleiste nicht mehr durchscheinend).'], ['0.14.0', '2027-01-02', 'Während der Aufnahme löscht der linke Knopf Markierung oder letztes Wort.'], ['0.13.1', '2027-01-02', 'Text im Diktat dünner und kleiner, mit und ohne Mikrofon gleich.'], ['0.13.0', '2027-01-01', 'Anonymisieren aufgeräumt, Wörter ziehen, „Neue Wörter“; Speichern, Mikrofon, Stift unten.'], ['0.12.0', '2027-01-01', 'Knöpfe reagieren zuverlässiger, untere Leiste bleibt unten.'], ['0.11.2', '2027-01-01', 'Liste erkennt beide Apostroph-Arten; Zurücksetzen nutzt die Schreibweise der Liste.'], ['0.11.1', '2027-01-01', 'Anzeige zeigt genau den Text in der Zwischenablage.'], ['0.11.0', '2027-01-01', 'Kurzbefehle wahlweise mit Klartext oder anonym, eigener Reiter Anonymisieren, Knöpfe verschiebbar, Hilfe bei blockierter Spracherkennung.'], ['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {}, days: {} }),
   testData: () => ({
     test: true,
