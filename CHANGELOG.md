@@ -1,5 +1,9 @@
 # Changelog GoJournal
 
+## 0.23.1 (2027-01-02)
+- KI-Bearbeitung: Im Wort-Popup steht nur noch das Wort, ohne „Ersetzen als …“
+- Das X zum Schließen ist in allen Popups deutlicher
+
 ## 0.23.0 (2027-01-02)
 - Ersetzen im Text: kompakte Wort-Knöpfe mit Filtern, oft Falsches immer vorne
 - Neues Wort direkt aus der Auswahl in die Liste eintragen
