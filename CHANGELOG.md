@@ -1,5 +1,10 @@
 # Changelog GoJournal
 
+## 0.23.0 (2027-01-02)
+- Ersetzen im Text: kompakte Wort-Knöpfe mit Filtern, oft Falsches immer vorne
+- Neues Wort direkt aus der Auswahl in die Liste eintragen
+- „Künftig immer ersetzen“ ist wählbar und standardmäßig aus
+
 ## 0.22.0 (2027-01-02)
 - Tastatur-Knopf schwebt links unten im Textfeld, sichtbar bei Schreibmarke oder Markierung
 - Sprung-Pfeile stehen links und rechts in der Werkzeugreihe (Stift)
