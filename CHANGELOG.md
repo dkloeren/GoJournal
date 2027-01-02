@@ -1,5 +1,8 @@
 # Changelog GoJournal
 
+## 0.17.0 (2027-01-02)
+- Namen aus der Liste stehen im Textfeld farbig und kursiv (nur Anzeige, der Text bleibt unverändert)
+
 ## 0.16.2 (2027-01-02)
 - Auf ein Wort drücken und waagerecht ziehen markiert alle überstrichenen Wörter
 

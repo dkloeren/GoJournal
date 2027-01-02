@@ -3,9 +3,12 @@
 // Jede Zeile ist ein eigener Block (für den hängenden Einzug). Nach außen verhält sich das Feld wie eine <textarea>.
 const MD_INLINE = /(\*\*(?=\S)[^\n]*?\S\*\*)|((?<![\p{L}\p{N}*])\*(?=[^\s*])[^*\n]*?[^\s*]\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])_(?=[^\s_])[^_\n]*?[^\s_]_(?![\p{L}\p{N}_]))/gu;
 
+// Die App kann Stellen hervorheben (nur Anzeige): liefert [Anfang, Ende]-Paare.
+let mdHighlight = () => [];
 // Zeichnet text als Zeilenblöcke in box; [from, to) wird zusätzlich als <mark> hervorgehoben (Live-Diktat).
 function mdRender(box, text, from = 0, to = 0) {
   let at = 0;
+  const names = mdHighlight(text);
   box.replaceChildren(...text.split('\n').map(line => {
     const row = document.createElement('div');
     const head = line.match(/^(#{1,3}) /), item = line.match(/^([ \t]*)([-*+] |\d{1,3}\. )/), quote = line.match(/^> /);
@@ -19,11 +22,12 @@ function mdRender(box, text, from = 0, to = 0) {
       const s = prefix + m.index, e = s + m[0].length, n = m[1] ? 2 : 1;
       runs.push([s, s + n, 'md-mark'], [s + n, e - n, m[1] ? 'md-b' : 'md-i'], [e - n, e, 'md-mark']);
     }
+    for (const [s, e] of names) if (e > at && s < at + line.length) runs.push([Math.max(0, s - at), Math.min(line.length, e - at), 'md-name']);
     const cuts = new Set([0, line.length, ...runs.flatMap(r => [r[0], r[1]]), from - at, to - at]);
     const points = [...cuts].filter(c => c >= 0 && c <= line.length).sort((a, b) => a - b);
     for (let i = 0; i + 1 < points.length; i++) {
       const s = points[i], piece = line.slice(s, points[i + 1]);
-      const cls = runs.find(r => s >= r[0] && s < r[1])?.[2];
+      const cls = [...new Set(runs.filter(r => s >= r[0] && s < r[1]).map(r => r[2]))].join(' ');
       let node = document.createTextNode(piece);
       if (cls) { const span = document.createElement('span'); span.className = cls; span.append(node); node = span; }
       if (s + at >= from && s + at < to) { const mark = document.createElement('mark'); mark.append(node); node = mark; }
