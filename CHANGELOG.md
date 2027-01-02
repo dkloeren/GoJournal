@@ -1,5 +1,9 @@
 # Changelog GoJournal
 
+## 0.19.0 (2027-01-02)
+- Diktat: Sind ein bis zwei Wörter markiert, ersetzt der orangene Knopf sie durch einen Listeneintrag (ähnliche zuerst, mit Suche); der Hörfehler wird gemerkt
+- KI-Bearbeitung: Schrift und Knöpfe so groß wie im Diktat
+
 ## 0.18.0 (2027-01-02)
 - Beim Stift: schmale Pfeile neben Überschrift, Fett, Kursiv springen an Anfang oder Ende von Wort, Teilwort, Lücke oder Satzzeichen
 
