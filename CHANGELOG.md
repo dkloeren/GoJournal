@@ -1,5 +1,8 @@
 # Changelog GoJournal
 
+## 0.23.2 (2027-01-02)
+- Zoom abgeschaltet (zwei Finger, Doppeltipp, Antippen von Eingabefeldern)
+
 ## 0.23.1 (2027-01-02)
 - KI-Bearbeitung: Im Wort-Popup steht nur noch das Wort, ohne „Ersetzen als …“
 - Das X zum Schließen ist in allen Popups deutlicher
