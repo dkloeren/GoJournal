@@ -1,5 +1,8 @@
 # Changelog GoJournal
 
+## 0.18.0 (2027-01-02)
+- Beim Stift: schmale Pfeile neben Überschrift, Fett, Kursiv springen an Anfang oder Ende von Wort, Teilwort, Lücke oder Satzzeichen
+
 ## 0.17.0 (2027-01-02)
 - Namen aus der Liste stehen im Textfeld farbig und kursiv (nur Anzeige, der Text bleibt unverändert)
 
