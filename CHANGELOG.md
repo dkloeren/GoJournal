@@ -1,5 +1,8 @@
 # Changelog GoJournal
 
+## 0.20.0 (2027-01-02)
+- Liste: Fahne „oft falsch verstanden“ je Eintrag; solche Einträge stehen beim Ersetzen im Text oben
+
 ## 0.19.0 (2027-01-02)
 - Diktat: Sind ein bis zwei Wörter markiert, ersetzt der orangene Knopf sie durch einen Listeneintrag (ähnliche zuerst, mit Suche); der Hörfehler wird gemerkt
 - KI-Bearbeitung: Schrift und Knöpfe so groß wie im Diktat
