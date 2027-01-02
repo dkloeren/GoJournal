@@ -1,5 +1,9 @@
 # Changelog GoJournal
 
+## 0.23.3 (2027-01-02)
+- Vor dem Löschen eines Eintrags wird nachgefragt
+- Keine Meldung „gelöscht · Rückgängig“ mehr
+
 ## 0.23.2 (2027-01-02)
 - Zoom abgeschaltet (zwei Finger, Doppeltipp, Antippen von Eingabefeldern)
 
