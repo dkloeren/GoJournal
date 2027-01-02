@@ -1,5 +1,8 @@
 # Changelog GoJournal
 
+## 0.20.1 (2027-01-02)
+- Liste: keine Pop-ups mehr beim Ändern und Löschen; Gelöschtes holt der Pfeil im Kopf der Liste zurück
+
 ## 0.20.0 (2027-01-02)
 - Liste: Fahne „oft falsch verstanden“ je Eintrag; solche Einträge stehen beim Ersetzen im Text oben
 
