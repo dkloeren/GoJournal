@@ -35,7 +35,8 @@ textarea.result { min-height:30dvh; }
 @keyframes flash { 0%, 25% { background:var(--accent); border-color:var(--accent); color:#0b0d10; } }
 #bar .btn.tall, #bar .btn.mic { min-height:72px; border-radius:22px; }
 #bar .btn.mic .icon { width:34px; height:34px; }
-.preview.anon .picked { background:var(--accent); color:#0b0d10; border-radius:4px; }
+.token.soft { background:color-mix(in srgb, var(--accent) 16%, transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); color:var(--text); font-size:inherit; font-weight:inherit; }
+.preview.anon .picked { background:color-mix(in srgb, var(--accent) 28%, transparent); color:var(--accent); border-radius:4px; }
 .seg.kinds { grid-template-columns:repeat(3,1fr); }
 .seg.three button, .seg.kinds button { min-height:44px; color:var(--text); }
 textarea { font:inherit; color:inherit; } textarea.journal { flex:1 0 22dvh; min-height:22dvh; } #micinfo:empty { display:none; } #toast { bottom:calc(270px + env(safe-area-inset-bottom)); }
@@ -875,7 +876,7 @@ function mark(d, word) {
   sheet('Ersetzen als …', close => [
     el('div', { className: 'bigword' }, word),
     el('div', { className: 'cols' }, STORED_KINDS.map(kind => btn(kind, () => { close(); replaceNow(d, word, kind); }))),
-  ]);
+  ], () => document.querySelectorAll('.preview.anon .picked').forEach(n => n.classList.remove('picked')));
 }
 // Alle ersetzten Wörter dieses Textes, je Wort ein Schalter.
 function replacedWords(d) {
@@ -902,12 +903,17 @@ function anon() {
   const a = anonymize(d.text, Go.db.list.filter(isAnon), [], new Set([...run.keep, ...keptOff()]), run.seed);
   const unit = (cls, raw, label, title) => el('span', { className: cls, 'data-raw': raw, title: title || '' }, label);
   const words = t => t.split(/([\p{L}\p{N}-]+)/u).map((s, i) => i % 2 ? unit('word-tap', s, s) : document.createTextNode(s));
-  const pieces = run.clear ? words(d.text) : a.parts.flatMap(p => isText(p) ? words(p) : [unit('token', p.str, p.token, p.str)]);
+  // Im Klartext bleiben die ersetzten Wörter umrahmt, nur dezenter.
+  const pieces = a.parts.flatMap(p => isText(p) ? words(p) : [run.clear ? unit('token soft', p.str, p.str, p.token) : unit('token', p.str, p.token, p.str)]);
   const view = el('div', { className: 'preview anon', onscroll: e => { run.scroll = e.target.scrollTop; } }, pieces);
   wordSelect(view, (first, last) => {
-    if (first !== last || first.classList.contains('word-tap')) return mark(d, rawBetween(first, last));
+    if (first !== last || first.classList.contains('word-tap')) {
+      // sofort gekennzeichnet, auch während die Kategorie noch gewählt wird
+      for (let n = first; n; n = n === last ? null : n.nextSibling) n.classList?.add('picked');
+      return mark(d, rawBetween(first, last));
+    }
     const str = first.dataset.raw;
-    ask(`${first.textContent} steht für „${str}“. Diesmal im Klartext lassen?`, () => { setKeep(d, str, true); Go.render(); });
+    ask(run.clear ? `„${str}“ in diesem Text nicht ersetzen?` : `${first.textContent} steht für „${str}“. Diesmal im Klartext lassen?`, () => { setKeep(d, str, true); Go.render(); });
   });
   setTimeout(() => { view.scrollTop = run?.scroll || 0; });
   const peek = ibtn(run.clear ? 'eye' : 'mask', run.clear ? 'Klartext wird angezeigt' : 'Pseudonyme werden angezeigt',
@@ -918,7 +924,7 @@ function anon() {
   return [
     actionbar(btn('Sicher Kopieren', async e => { const b = e.currentTarget; if (await copyAnon(d, a.map, a.text)) flash(b); }, 'grow primary'),
       btn('KI Bearbeiten', () => aiSheet(d, a), 'grow')),
-    row(el('h1', { className: 'grow' }, 'KI-Bearbeitung'), info('Bitte prüfen: Unbekannte Namen und Orte findet die App nicht sicher. Wort antippen oder über mehrere Wörter ziehen, um sie zu ersetzen. Platzhalter antippen, um ihn im Klartext zu zeigen. Der runde Knopf wechselt zwischen Pseudonymen und Klartext. „Sicher Kopieren“ kopiert immer die Fassung mit Pseudonymen.')),
+    row(el('h1', { className: 'grow' }, 'KI-Bearbeitung'), info('Bitte prüfen: Unbekannte Namen und Orte findet die App nicht sicher. Wort antippen oder über mehrere Wörter ziehen, um sie zu ersetzen. Platzhalter antippen, um ihn im Klartext zu zeigen. Der runde Knopf wechselt zwischen Pseudonymen und Klartext; im Klartext sind die ersetzten Wörter umrahmt. „Sicher Kopieren“ kopiert immer die Fassung mit Pseudonymen.')),
     el('div', { className: 'peek' }, view, peek),
     unclear.length ? dim('Doppeldeutig, nicht ersetzt: ' + unclear.join(', ')) : null,
     btn(`Ersetzte Wörter (${count})`, () => wordsSheet(d)),
@@ -1154,8 +1160,8 @@ function shortcutSettings() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.15.0',
-  changelog: [['0.15.0', '2027-01-02', 'KI-Bearbeitung neu, Diktat entschlackt, Einträge mit Auswahl, Kurzbefehl und Vault.'], ['0.14.1', '2027-01-02', 'Menü bis ganz unten (Statusleiste nicht mehr durchscheinend).'], ['0.14.0', '2027-01-02', 'Während der Aufnahme löscht der linke Knopf Markierung oder letztes Wort.'], ['0.13.1', '2027-01-02', 'Text im Diktat dünner und kleiner, mit und ohne Mikrofon gleich.'], ['0.13.0', '2027-01-01', 'Anonymisieren aufgeräumt, Wörter ziehen, „Neue Wörter“; Speichern, Mikrofon, Stift unten.'], ['0.12.0', '2027-01-01', 'Knöpfe reagieren zuverlässiger, untere Leiste bleibt unten.'], ['0.11.2', '2027-01-01', 'Liste erkennt beide Apostroph-Arten; Zurücksetzen nutzt die Schreibweise der Liste.'], ['0.11.1', '2027-01-01', 'Anzeige zeigt genau den Text in der Zwischenablage.'], ['0.11.0', '2027-01-01', 'Kurzbefehle wahlweise mit Klartext oder anonym, eigener Reiter Anonymisieren, Knöpfe verschiebbar, Hilfe bei blockierter Spracherkennung.'], ['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.15.1',
+  changelog: [['0.15.1', '2027-01-02', 'Ersetzte Wörter im Klartext umrahmt, Markiertes sofort gekennzeichnet.'], ['0.15.0', '2027-01-02', 'KI-Bearbeitung neu, Diktat entschlackt, Einträge mit Auswahl, Kurzbefehl und Vault.'], ['0.14.1', '2027-01-02', 'Menü bis ganz unten (Statusleiste nicht mehr durchscheinend).'], ['0.14.0', '2027-01-02', 'Während der Aufnahme löscht der linke Knopf Markierung oder letztes Wort.'], ['0.13.1', '2027-01-02', 'Text im Diktat dünner und kleiner, mit und ohne Mikrofon gleich.'], ['0.13.0', '2027-01-01', 'Anonymisieren aufgeräumt, Wörter ziehen, „Neue Wörter“; Speichern, Mikrofon, Stift unten.'], ['0.12.0', '2027-01-01', 'Knöpfe reagieren zuverlässiger, untere Leiste bleibt unten.'], ['0.11.2', '2027-01-01', 'Liste erkennt beide Apostroph-Arten; Zurücksetzen nutzt die Schreibweise der Liste.'], ['0.11.1', '2027-01-01', 'Anzeige zeigt genau den Text in der Zwischenablage.'], ['0.11.0', '2027-01-01', 'Kurzbefehle wahlweise mit Klartext oder anonym, eigener Reiter Anonymisieren, Knöpfe verschiebbar, Hilfe bei blockierter Spracherkennung.'], ['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {}, days: {} }),
   testData: () => ({
     test: true,

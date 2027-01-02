@@ -1,5 +1,9 @@
 # Changelog GoJournal
 
+## 0.15.1 (2027-01-02)
+- KI-Bearbeitung: Auch im Klartext sind die Wörter, die ersetzt werden, dezent umrahmt
+- Angetippte oder gezogene Wörter sind sofort farblich gekennzeichnet, auch während der Kategorie-Auswahl
+
 ## 0.15.0 (2027-01-02)
 - Diktat: keine Meldungen beim Kopieren und Umschalten, Kopierknopf leuchtet kurz auf; Markieren öffnet die Bearbeiten-Leiste nicht mehr; „Alles markieren“ ist ein Umschalter; Speichern wird bei Aufnahme, Stift oder Markierung zu Löschen; untere Reihe niedriger; Kurzbefehl-Zeile entfernt
 - „Anonymisieren“ heißt „KI-Bearbeitung“: runder Umschalter Pseudonyme/Klartext, „Sicher Kopieren“, „KI Bearbeiten“, „Ersetzte Wörter“ mit Schaltern je Eintrag
