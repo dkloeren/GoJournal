@@ -60,10 +60,9 @@ input.count { font-size:44px; font-weight:800; text-align:center; }
 #dock[hidden] { display:none; }
 #dock .btn { flex:1; min-width:0; padding:8px 2px; font-size:13px; white-space:nowrap; }
 #dock .btn:first-child { flex:.6; font-size:20px; }
-textarea.journal { min-height:30dvh; font-size:17px; line-height:1.5; }
 .btn.mic { min-height:88px; border-radius:44px; font-size:21px; font-weight:800; border:2px solid var(--accent); }
 .recording .btn.mic { background:var(--contra); border-color:var(--contra); color:#0b0d10; animation:rec 1.4s ease-in-out infinite; }
-.recording textarea.journal { border-color:var(--contra); }
+.recording .journal { border-color:var(--contra); }
 @keyframes rec { 0%,100% { box-shadow:0 0 0 0 rgba(255,107,107,.7) } 50% { box-shadow:0 0 0 10px rgba(255,107,107,0) } }
 @media (prefers-reduced-motion:reduce) { .recording .btn.mic { animation:none; } }
 .preview { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.9; }

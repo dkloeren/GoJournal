@@ -90,10 +90,10 @@ let fullHeight = innerHeight;
 addEventListener('resize', () => { fullHeight = Math.max(fullHeight, innerHeight); });
 addEventListener('orientationchange', () => { fullHeight = 0; });
 function healViewport() {
-  if (document.activeElement?.matches('input, textarea, select')) return;
+  if (document.activeElement?.matches('input, textarea, select, [contenteditable]')) return;
   scrollTo(0, 0);
   if (fullHeight - innerHeight <= 4) return;
-  const kept = [...document.querySelectorAll('main, textarea, dialog')].map(n => [n, n.scrollTop]);
+  const kept = [...document.querySelectorAll('main, textarea, dialog, .journal')].map(n => [n, n.scrollTop]);
   document.body.style.display = 'none';
   void document.body.offsetHeight;
   document.body.style.display = '';

@@ -1,5 +1,10 @@
 # Changelog GoJournal
 
+## 0.16.0 (2027-01-02)
+- Textfeld im Diktat stellt Markdown dar: hängender Einzug bei Listen, Überschriften, fett, kursiv, Zitat; die Zeichen bleiben dezent sichtbar
+- Beim Bearbeiten: Knöpfe für Überschrift, Fett und Kursiv; Enter setzt Listen fort
+- Textfeld im Diktat fast über die ganze Bildschirmbreite
+
 ## 0.15.3 (2027-01-02)
 - „Liste“ und „Ersetzte Wörter“: nach Kategorien gruppiert, alphabetisch, mit Filtern je Kategorie samt Anzahl
 - „Liste“: Die Kategorien zum Anlegen erscheinen erst beim Tippen
