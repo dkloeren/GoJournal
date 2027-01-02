@@ -10,10 +10,10 @@ const settings = () => ({ vault: '', folder: 'Journal', shortcut: 'GoJournal Kor
 // Kurzbefehle: Liste mit fester ID, je Stelle wählbar. Sie bekommen nur den Text; der Auftrag steht im Kurzbefehl.
 // CORRECT und FIND sind die Anfragen zum Abschreiben in „Modell verwenden“.
 const CORRECT = 'Korrigiere nur Hörfehler, Rechtschreibung und Zeichensetzung in diesem diktierten Journaltext. Ändere weder Inhalt noch Stil. Gib nur den korrigierten Text zurück.';
-const FIND = 'Finde im folgenden Text alle Personennamen, Orte, Adressen und identifizierenden Begriffe (z. B. Firmen, Vereine). Antworte nur mit JSON in genau dieser Form: {"namen":[],"orte":[],"adressen":[],"daten":[],"zahlen":[],"begriffe":[]}. Unter "daten" stehen Datumsangaben. Schreibe jeden Eintrag exakt so wie im Text.';
+const FIND = 'Finde im folgenden Text alle Personennamen, Orte, Adressen und identifizierenden Begriffe (z. B. Firmen, Vereine). Antworte nur mit JSON in genau dieser Form: {"namen":[],"orte":[],"adressen":[],"daten":[],"zahlen":[],"organisationen":[],"kontakte":[],"gesundheit":[],"finanzen":[],"begriffe":[]}. Unter "daten" stehen Datumsangaben. Schreibe jeden Eintrag exakt so wie im Text.';
 const shortcuts = () => Go.db.settings.shortcuts || [
   { id: 'K1', name: settings().shortcut, input: true }, { id: 'K2', name: 'GoJournal Begriffe', input: true }];
-const PLACES = { write: 'K1', fix: 'K1', terms: 'K2' };
+const PLACES = { fix: 'K1', entries: 'K1' };
 const chosen = place => { const list = shortcuts(), id = Go.db.settings.use?.[place] || PLACES[place]; return list.find(k => k.id === id) || list[0]; };
 const setSettings = patch => { Go.db.settings = { ...Go.db.settings, ...patch }; Go.save(); };
 let run = null;      // aktueller Anonymisierungs-Durchlauf
@@ -26,8 +26,17 @@ document.head.append(el('style', {}, `.preview.anon { flex:1 1 auto; min-height:
 .preview.clip { max-height:24dvh; overflow-y:auto; font-size:14px; line-height:1.4; flex:none; }
 .seg.three { grid-template-columns:repeat(3,1fr); }
 .preview.anon [data-raw] { touch-action:pan-y; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+.peek { position:relative; display:flex; flex-direction:column; flex:1 0 35dvh; }
+.peek .preview.anon { padding-bottom:72px; max-height:58dvh; }
+.btn.fab { position:absolute; right:10px; bottom:10px; width:52px; height:52px; border-radius:50%; padding:0; }
+.bigword { font-size:32px; font-weight:800; text-align:center; overflow-wrap:anywhere; padding:8px 0; }
+textarea.result { min-height:30dvh; }
+.btn.flash { animation:flash 1s ease-out; }
+@keyframes flash { 0%, 25% { background:var(--accent); border-color:var(--accent); color:#0b0d10; } }
+#bar .btn.tall, #bar .btn.mic { min-height:72px; border-radius:22px; }
+#bar .btn.mic .icon { width:34px; height:34px; }
 .preview.anon .picked { background:var(--accent); color:#0b0d10; border-radius:4px; }
-.seg.kinds { grid-template-columns:repeat(5,1fr); }
+.seg.kinds { grid-template-columns:repeat(3,1fr); }
 .seg.three button, .seg.kinds button { min-height:44px; color:var(--text); }
 textarea { font:inherit; color:inherit; } textarea.journal { flex:1 0 22dvh; min-height:22dvh; } #micinfo:empty { display:none; } #toast { bottom:calc(270px + env(safe-area-inset-bottom)); }
 .btn.mic .icon { width:44px; height:44px; }
@@ -63,6 +72,7 @@ dialog.lock::backdrop { background:var(--bg); }
 @keyframes rec2 { 50% { box-shadow:0 0 0 6px rgba(99,210,182,.35) } }
 @media (prefers-reduced-motion:reduce) { .returned .btn.paste { animation:none; } }`));
 Object.assign(ICONS, {
+  eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z',
   erase: 'M21 5H9l-6 7 6 7h12zM18 9l-6 6M12 9l6 6',
   wand: 'M4 20L16 8M14 6l4 4M6 3v4M4 5h4M19 14v4M17 16h4', save: 'M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7',
   spark: 'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z', newline: 'M20 5v7a3 3 0 01-3 3H5M9 11l-4 4 4 4',
@@ -190,8 +200,8 @@ function saveSheet() {
         choose('vault', 'Vault', names(s.vault)), choose('folder', 'Ordner', names(s.folder)),
       ],
       el('details', {}, el('summary', { className: 'btn' }, 'Weitere Möglichkeiten'),
-        row(btn('Text kopieren', done(() => { if (store(d)) copy(markdown(d), 'Kopiert.'); }), 'grow'), btn('Als .md teilen', done(() => shareFile(d)), 'grow'))),
-      row(btn('Lokal', done(() => { if (store(d)) toast('In der App gespeichert'); }), 'grow'), btn('Obsidian', done(() => toObsidian(d)), 'grow primary')),
+        row(btn('Text kopieren', done(() => { if (store(d)) copy(markdown(d)); }), 'grow'), btn('Als .md teilen', done(() => shareFile(d)), 'grow'))),
+      row(btn('Lokal', done(() => { store(d); }), 'grow'), btn('Obsidian', done(() => toObsidian(d)), 'grow primary')),
     ];
   }, () => Go.render());
 }
@@ -214,11 +224,11 @@ function paintMic() {
   paintLive();
   paintErase();
 }
-// Während der Aufnahme wird aus „Speichern“ „Löschen“: Markierung, sonst das Wort vor der Schreibmarke.
+// Bei Aufnahme, Stift oder Markierung wird aus „Speichern“ „Löschen“: Markierung, sonst das Wort vor der Schreibmarke.
 function paintErase() {
   const b = document.querySelector('#bar .save'), ta = document.querySelector('textarea.journal');
   if (!b || !ta) return;
-  const on = !!mic, marked = ta.selectionStart !== ta.selectionEnd;
+  const marked = ta.selectionStart !== ta.selectionEnd, on = !!mic || editing || marked;
   if (b.classList.contains('erasing') !== on) {
     b.classList.toggle('erasing', on);
     b.classList.toggle('breaks', on); // stoppt die Aufnahme nicht
@@ -408,7 +418,7 @@ const done = () => { waiting = null; document.body.classList.remove('returned');
 document.addEventListener('visibilitychange', () => {
   if (!waiting) return;
   if (document.hidden) waiting.left = true;
-  else if (waiting.left) { document.body.classList.add('returned'); editing = true; paintEdit(); }
+  else if (waiting.left) { document.body.classList.add('returned'); paintEdit(); }
 });
 // Liest die Zwischenablage mit allen Formaten. Kurzbefehle legen Modell-Antworten oft nur als formatierten Text ab,
 // dann liefert readText() nichts, obwohl etwas da ist.
@@ -472,35 +482,19 @@ async function readClip() {
   dialog(problem, [['Schließen', ''], ['Ansehen', 'primary', clipSheet]]);
   return null;
 }
-// Wahl: Kurzbefehle bekommen den Klartext oder die anonymisierte Fassung. Die Zuordnung bleibt für die Rückübersetzung.
-function shareText(text) {
-  if (!settings().anonShortcut) return text;
-  const keepAll = new Set(Go.db.list.filter(e => !isAnon(e)).map(e => e.term.toLowerCase()));
-  const a = anonymize(text, Go.db.list.filter(isAnon), [], keepAll, Math.floor(Math.random() * 900));
-  Go.put(Go.key('smap'), { ...Go.get(Go.key('smap'), {}), ...a.map });
-  return a.text;
-}
-const unshare = text => restore(text, Go.get(Go.key('smap'), {}));
-const shareToggle = () => {
-  const on = !!settings().anonShortcut;
-  const b = btn(on ? 'Anonym' : 'Klartext', () => { setSettings({ anonShortcut: !on }); toast(on ? 'Kurzbefehle bekommen den Klartext' : 'Kurzbefehle bekommen den anonymen Text'); Go.render(); }, 'share' + (on ? ' primary' : ''));
-  b.onmousedown = keep;
-  return b;
-};
 async function runShortcut(place, text, extra = {}) {
   const k = chosen(place);
   if (!k) return say('Unter „Mehr“ ist kein Kurzbefehl eingetragen.');
-  const sent = k.input ? shareText(text) : null;
+  const sent = k.input ? text : null;
   if (k.input && !await copy(sent)) return;
   done(); waiting = { place, sent, ...extra };
-  if (place === 'terms') Go.render();
   // Nur der Text: direkt als „Kurzbefehleingabe“ und zusätzlich in der Zwischenablage.
   leaveFor('shortcuts://run-shortcut?name=' + encodeURIComponent(k.name) + (sent ? '&input=text&text=' + encodeURIComponent(sent) : ''));
 }
 // Auswahl, welcher Kurzbefehl an dieser Stelle läuft.
 function shortcutRow(place, run, ...more) {
   const pick = shortcutPick(place);
-  return pick && row(pick, shareToggle(), tool('bolt', 'Kurzbefehl ausführen', run, ''), ...more);
+  return pick && row(pick, tool('bolt', 'Kurzbefehl ausführen', run, ''), ...more);
 }
 function shortcutPick(place) {
   const list = shortcuts();
@@ -511,40 +505,45 @@ function shortcutPick(place) {
   return pick;
 }
 
+// Kurz aufleuchten statt einer Meldung, die Knöpfe verdeckt.
+function flash(b) {
+  if (!b) return;
+  b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash');
+}
+const allMarked = ta => !!ta.value && ta.selectionStart === 0 && ta.selectionEnd === ta.value.length;
+// Alles markieren, noch einmal tippen hebt es wieder auf.
+function selectButton(ta) {
+  const b = tool('selectall', 'Alles markieren', () => {
+    mic?.flush();
+    if (allMarked(ta)) { ta.selectionStart = ta.selectionEnd; ta.blur(); } else selectAll(ta);
+    paintEdit();
+  });
+  b.id = 'selall';
+  return b;
+}
 // Werkzeuge unter dem Diktat: alles markieren, kopieren, einsetzen, Tastatur.
 function tools(ta) {
   return el('div', { className: 'row breaks' },
-    tool('selectall', 'Alles markieren', () => { mic?.flush(); selectAll(ta); }),
-    tool('copy', 'Kopieren', () => { mic?.flush(); if (ta.value) copy(marked(ta)).then(ok => ok && toast('Kopiert')); }),
+    selectButton(ta),
+    tool('copy', 'Kopieren', e => { const b = e.currentTarget; mic?.flush(); if (ta.value) copy(marked(ta)).then(ok => ok && flash(b)); }),
     tool('paste', 'Einsetzen', async () => {
       mic?.flush();
       const t = await readClip();
       if (t === null) return;
-      if (waiting?.place === 'write' && waiting.value === ta.value) ta.setSelectionRange(...waiting.range);
       done(); remember(ta);
-      insertAtCursor(ta, before => [before + unshare(t), '']);
+      insertAtCursor(ta, before => [before + t, '']);
     }, 'grow paste'),
     tool('keyboard', 'Tastatur ein oder aus', () => keyboard(ta)));
 }
-// Kurzbefehl im Diktat: ohne Markierung gilt der ganze Text als Eingabe und wird beim Einsetzen ersetzt.
-function runOnDraft(ta) {
-  mic?.flush();
-  if (chosen('write')?.input) {
-    if (!ta.value.trim()) return say('Noch kein Text.');
-    if (ta.selectionStart === ta.selectionEnd) selectAll(ta);
-  }
-  runShortcut('write', marked(ta), { value: ta.value, range: [ta.selectionStart, ta.selectionEnd] });
-}
-
 // Feste Leiste über den Tabs, nur im Diktat. Bearbeiten: Stift, oder von selbst, sobald Text markiert wird.
-let editing = false, hadSelection = false;
+let editing = false;
 const needText = fn => () => { draft().text.trim() ? fn() : say('Noch kein Text.'); };
 // Eigener Reiter, arbeitet immer am aktuellen Entwurf. Beim erneuten Betreten neue Platzhalter-Nummern.
 const newSeed = () => Math.floor(Math.random() * 900);
 function anonTab() {
   const d = draft();
-  if (!d.text.trim()) return [el('h1', {}, 'Anonymisieren'), dim('Das Diktat ist leer. Sprich erst einen Text ein oder öffne unter „Einträge“ einen.'), btn('Zum Diktat', () => Go.go('write'), 'primary')];
-  if (run?.id !== d.id) run = { id: d.id, extra: [], keep: new Set(), seed: newSeed(), task: 'Zusammenfassen' };
+  if (!d.text.trim()) return [el('h1', {}, 'KI-Bearbeitung'), dim('Das Diktat ist leer. Sprich erst einen Text ein oder öffne unter „Einträge“ einen.'), btn('Zum Diktat', () => Go.go('write'), 'primary')];
+  if (run?.id !== d.id) run = { id: d.id, keep: new Set(d.keep || []), seed: newSeed(), task: 'Zusammenfassen' };
   else if (run.left) { run.seed = newSeed(); run.left = false; }
   return anon();
 }
@@ -559,7 +558,7 @@ function paintDock(show) {
   const steps = [step('wand', 'Korrigieren', () => open('fix'))];
   const bar1 = tools(ta);
   bar1.append(...steps);
-  const panel = el('div', { id: 'edit' }, bar1, shortcutRow('write', () => runOnDraft(ta)));
+  const panel = el('div', { id: 'edit' }, bar1);
   const [back, ...breaks] = breakKeys();
   back.id = 'undo';
   // Schließen hebt die Markierung auf, sonst ginge die Leiste gleich wieder auf.
@@ -585,11 +584,9 @@ function paintName() {
 function paintEdit() {
   const ta = document.querySelector('textarea.journal'), panel = document.getElementById('edit');
   if (!ta || !panel) return;
-  const selection = ta.selectionStart !== ta.selectionEnd;
-  if (selection && !hadSelection) editing = true;
-  hadSelection = selection;
   panel.hidden = !editing;
   document.getElementById('pen')?.classList.toggle('primary', editing);
+  document.getElementById('selall')?.classList.toggle('primary', allMarked(ta));
   const back = document.getElementById('undo');
   if (back) back.disabled = !history.length;
   paintName();
@@ -765,9 +762,9 @@ function lockSettings() {
 
 const QUESTIONS = ['Was war heute das Beste?', 'Was hat dich beschäftigt?', 'Worauf bist du stolz?', 'Was hast du gelernt?', 'Mit wem hattest du eine gute Zeit?', 'Was nimmst du dir für morgen vor?'];
 function saveButton() {
-  const b = ibtn('save', 'Speichern', () => { if (mic) erase(); else needText(saveSheet)(); }, 'tall save');
+  const b = ibtn('save', 'Speichern', () => { if (b.classList.contains('erasing')) erase(); else needText(saveSheet)(); }, 'tall save');
   b.id = 'save'; // fester Name für die gespeicherte Reihenfolge, auch während er „Löschen“ zeigt
-  b.onmousedown = e => { if (mic) e.preventDefault(); }; // Schreibmarke und Markierung bleiben
+  b.onmousedown = e => { if (b.classList.contains('erasing')) e.preventDefault(); }; // Schreibmarke und Markierung bleiben
   return b;
 }
 function write() {
@@ -778,7 +775,7 @@ function write() {
   text.addEventListener('scroll', () => { const g = text.nextSibling; if (g) g.scrollTop = text.scrollTop; });
   return [
     row(el('h1', {}, 'Diktat'), el('div', { id: 'name', className: 'grow dim' }),
-      ibtn('plus', 'Neuer Eintrag', () => replaceDraft(blank())), info('Befehle beim Sprechen: „Punkt“, „Komma“, „Fragezeichen“, „neuer Satz“, „neue Zeile“, „neuer Stichpunkt“, „neuer Absatz“, „streich das“. Ein Tipp in den Text markiert das Wort, Sprache ersetzt die Markierung. Bei markiertem Text oder über den Stift erscheinen Markieren, Kopieren, Einsetzen, Tastatur, Kurzbefehl und Korrigieren. Anonymisieren und KI haben unten einen eigenen Reiter. Die Aufnahme nutzt die Spracherkennung von Safari, dabei kann Audio an Apple gehen.')),
+      ibtn('plus', 'Neuer Eintrag', () => replaceDraft(blank())), info('Befehle beim Sprechen: „Punkt“, „Komma“, „Fragezeichen“, „neuer Satz“, „neue Zeile“, „neuer Stichpunkt“, „neuer Absatz“, „streich das“. Ein Tipp in den Text markiert das Wort, Sprache ersetzt die Markierung. Der Stift zeigt Markieren, Kopieren, Einsetzen, Tastatur und Korrigieren. Bei Aufnahme, Stift oder Markierung wird Speichern zu Löschen. Die KI-Bearbeitung hat unten einen eigenen Reiter. Die Aufnahme nutzt die Spracherkennung von Safari, dabei kann Audio an Apple gehen.')),
     settings().prompt ? dim(QUESTIONS[new Date(d.date).getDate() % QUESTIONS.length]) : null,
     el('div', { className: 'live' }, text, el('div', { className: 'ghost', 'aria-hidden': 'true' })),
     el('div', { id: 'micinfo', className: 'dim', role: 'status' }, micNote),
@@ -800,7 +797,7 @@ function fix() {
     Go.save(); Go.render();
   };
   const replaceText = input => {
-    const old = d.text, v = unshare(input);
+    const old = d.text, v = input;
     done(); d.text = v; delete d.sentAt; setDraft(d); Go.render();
     toast('Text ersetzt', () => { d.text = old; setDraft(d); Go.render(); });
   };
@@ -821,33 +818,6 @@ function fix() {
     }, 'paste')),
     pasteField('Oder hier lange drücken und „Einsetzen“', replaceText),
   ];
-}
-
-// Ergebnis des Begriffe-Kurzbefehls in die Liste übernehmen.
-async function takeTerms(d, raw) {
-  raw ??= await readClip();
-  if (raw === null) return;
-  const found = parseTerms(raw);
-  if (!found && raw.includes(d.text.trim().slice(0, 40))) return say('Zurück kam nur der Text. Im Kurzbefehl fehlt der Auftrag: Bei „Modell verwenden“ gehört er vor „Kurzbefehleingabe“ (Text unter Mehr).');
-  if (!found) return say('Darin steckt kein lesbares JSON. Erwartet wird {"namen":[],"orte":[],"adressen":[],"daten":[],"zahlen":[],"begriffe":[]}.');
-  done();
-  const known = new Set([...Go.db.list.flatMap(e => [e.term, ...(e.aliases || [])]), ...run.extra.map(e => e.term)].map(t => t.toLowerCase())), text = d.text.toLowerCase();
-  const fresh = found.filter(f => {
-    const t = f.term.toLowerCase();
-    if (!text.includes(t) || known.has(t) || (f.kind === 'Begriff' && SAFE.has(t))) return false;
-    return known.add(t);
-  });
-  fresh.forEach(f => run.keep.delete(f.term.toLowerCase()));
-  const names = new Set(found.map(f => f.term.toLowerCase()));
-  const wake = Go.db.list.filter(e => e.anon === undefined && !isAnon(e) && names.has(e.term.toLowerCase()));
-  if (wake.length) { wake.forEach(e => { e.anon = true; }); Go.save(); }
-  if (!fresh.length) { toast(wake.length ? `${wake.length} werden jetzt ersetzt` : 'Nichts Neues gefunden'); return true; }
-  const numbers = fresh.filter(f => f.kind === 'Zahl'), stored = fresh.filter(f => f.kind !== 'Zahl');
-  run.extra.push(...numbers); // Zahlen kommen nicht in die Liste
-  const note = [stored.length && `${stored.length} neu in der Liste`, numbers.length && `${numbers.length} Zahl(en) nur hier ersetzt`].filter(Boolean).join(', ');
-  if (!stored.length) { toast(note); return true; }
-  Go.change(note, () => { Go.db.list.push(...stored.map(f => ({ id: uid(), term: f.term, kind: f.kind, aliases: [], anon: true }))); });
-  return true;
 }
 
 const TASKS = {
@@ -888,39 +858,70 @@ function rawBetween(first, last) {
   }
   return out.replace(/\s+/g, ' ').trim();
 }
+const keptOff = () => new Set(Go.db.list.filter(e => !isAnon(e)).map(e => e.term.toLowerCase()));
+// Ausnahmen gelten je Eintrag und werden mit ihm gespeichert.
+function setKeep(d, word, keepIt) {
+  run.keep[keepIt ? 'add' : 'delete'](word.toLowerCase());
+  d.keep = [...run.keep]; setDraft(d);
+}
+function replaceNow(d, word, kind) {
+  [word, ...word.split(' ')].forEach(w => setKeep(d, w, false));
+  const e = Go.db.list.find(x => x.term.toLowerCase() === word.toLowerCase());
+  if (e) e.anon = true; else Go.db.list.push({ id: uid(), term: word, kind, aliases: [], anon: true });
+  Go.save(); Go.render();
+}
+function mark(d, word) {
+  if (Go.db.list.some(e => e.term.toLowerCase() === word.toLowerCase())) return replaceNow(d, word);
+  sheet('Ersetzen als …', close => [
+    el('div', { className: 'bigword' }, word),
+    el('div', { className: 'cols' }, STORED_KINDS.map(kind => btn(kind, () => { close(); replaceNow(d, word, kind); }))),
+  ]);
+}
+// Alle ersetzten Wörter dieses Textes, je Wort ein Schalter.
+function replacedWords(d) {
+  const a = anonymize(d.text, Go.db.list.filter(isAnon), [], keptOff(), 0);
+  const found = new Map();
+  for (const p of a.parts) if (!isText(p) && !found.has(p.str.toLowerCase()))
+    found.set(p.str.toLowerCase(), { str: p.str, kind: Object.keys(KINDS).find(k => p.token.startsWith(`[${KINDS[k]}_`)) });
+  return [...found.values()];
+}
+function wordsSheet(d) {
+  sheet('Ersetzte Wörter', () => {
+    const list = replacedWords(d);
+    return [
+      list.length ? null : dim('In diesem Text wird nichts ersetzt.'),
+      list.map(w => el('label', { className: 'card' }, el('span', { className: 'grow' }, w.str, dim(w.kind)),
+        el('input', { type: 'checkbox', className: 'check', 'aria-label': `${w.str} ersetzen`, checked: !run.keep.has(w.str.toLowerCase()),
+          onchange: e => { setKeep(d, w.str, !e.target.checked); Go.render(); } }))),
+    ];
+  });
+}
 function anon() {
   const d = draft();
   // Ausgeschaltete Einträge bleiben stehen, auch wenn die App sie sonst selbst erkennen würde.
-  const keepAll = new Set([...run.keep, ...Go.db.list.filter(e => !isAnon(e)).map(e => e.term.toLowerCase())]);
-  const a = anonymize(d.text, Go.db.list.filter(isAnon), run.extra, keepAll, run.seed);
-  const entryFor = word => Go.db.list.find(e => e.term.toLowerCase() === word.toLowerCase());
-  const replaceNow = (word, kind) => {
-    [word, ...word.split(' ')].forEach(w => run.keep.delete(w.toLowerCase()));
-    const e = entryFor(word);
-    if (e) e.anon = true; else Go.db.list.push({ id: uid(), term: word, kind, aliases: [], anon: true });
-    Go.save(); Go.render();
-  };
-  const mark = word => entryFor(word) ? replaceNow(word) : dialog(`„${word}“ ersetzen und in die Liste aufnehmen als …`,
-    [...['Name', 'Ort', 'Begriff'].map(kind => [kind, 'primary', () => replaceNow(word, kind)]), ['Abbrechen', '']]);
+  const a = anonymize(d.text, Go.db.list.filter(isAnon), [], new Set([...run.keep, ...keptOff()]), run.seed);
   const unit = (cls, raw, label, title) => el('span', { className: cls, 'data-raw': raw, title: title || '' }, label);
-  const pieces = a.parts.flatMap(p => isText(p)
-    ? p.split(/([\p{L}\p{N}-]+)/u).map((s, i) => i % 2 ? unit('word-tap', s, s) : document.createTextNode(s))
-    : [unit('token', p.str, p.token, p.str)]);
+  const words = t => t.split(/([\p{L}\p{N}-]+)/u).map((s, i) => i % 2 ? unit('word-tap', s, s) : document.createTextNode(s));
+  const pieces = run.clear ? words(d.text) : a.parts.flatMap(p => isText(p) ? words(p) : [unit('token', p.str, p.token, p.str)]);
   const view = el('div', { className: 'preview anon', onscroll: e => { run.scroll = e.target.scrollTop; } }, pieces);
   wordSelect(view, (first, last) => {
-    if (first !== last || first.classList.contains('word-tap')) return mark(rawBetween(first, last));
+    if (first !== last || first.classList.contains('word-tap')) return mark(d, rawBetween(first, last));
     const str = first.dataset.raw;
-    ask(`${first.textContent} steht für „${str}“. Diesmal im Klartext lassen?`, () => { run.keep.add(str.toLowerCase()); Go.render(); });
+    ask(`${first.textContent} steht für „${str}“. Diesmal im Klartext lassen?`, () => { setKeep(d, str, true); Go.render(); });
   });
   setTimeout(() => { view.scrollTop = run?.scroll || 0; });
+  const peek = ibtn(run.clear ? 'eye' : 'mask', run.clear ? 'Klartext wird angezeigt' : 'Pseudonyme werden angezeigt',
+    () => { run.clear = !run.clear; Go.render(); }, 'fab' + (run.clear ? '' : ' primary'));
+  peek.setAttribute('aria-pressed', !run.clear);
   const unclear = AMBIGUOUS.filter(w => a.text.split(/[^\p{L}]+/u).includes(w));
+  const count = replacedWords(d).filter(w => !run.keep.has(w.str.toLowerCase())).length;
   return [
-    actionbar(btn('Anonym kopieren', () => copyAnon(d, a.map, a.text), 'grow primary')),
-    row(el('h1', { className: 'grow' }, 'Anonymisieren'), info('Bitte prüfen: Unbekannte Namen und Orte findet die App nicht sicher. Wort antippen oder über mehrere Wörter ziehen, um sie zu ersetzen. Platzhalter antippen, um ihn wieder im Klartext zu zeigen. Der Blitz lässt den Kurzbefehl suchen, das Ergebnis kommt unter „Neue Wörter“ hinein.')),
-    view,
+    actionbar(btn('Sicher Kopieren', async e => { const b = e.currentTarget; if (await copyAnon(d, a.map, a.text)) flash(b); }, 'grow primary'),
+      btn('KI Bearbeiten', () => aiSheet(d, a), 'grow')),
+    row(el('h1', { className: 'grow' }, 'KI-Bearbeitung'), info('Bitte prüfen: Unbekannte Namen und Orte findet die App nicht sicher. Wort antippen oder über mehrere Wörter ziehen, um sie zu ersetzen. Platzhalter antippen, um ihn im Klartext zu zeigen. Der runde Knopf wechselt zwischen Pseudonymen und Klartext. „Sicher Kopieren“ kopiert immer die Fassung mit Pseudonymen.')),
+    el('div', { className: 'peek' }, view, peek),
     unclear.length ? dim('Doppeldeutig, nicht ersetzt: ' + unclear.join(', ')) : null,
-    shortcutRow('terms', () => runShortcut('terms', d.text)),
-    row(btn('Neue Wörter', () => termsSheet(d), 'grow paste'), btn('Externe KI', () => aiSheet(d, a), 'grow')),
+    btn(`Ersetzte Wörter (${count})`, () => wordsSheet(d)),
   ];
 }
 // Zuordnung je Eintrag, damit auch spätere Antworten noch zurückübersetzt werden
@@ -928,33 +929,46 @@ async function copyAnon(d, map, text) {
   if (!await copy(text)) return false;
   const maps = Go.get(Go.key('maps'), {});
   delete maps[d.id]; Go.put(Go.key('maps'), Object.fromEntries([...Object.entries(maps), [d.id, map]].slice(-30)));
-  toast('Anonym kopiert'); return true;
+  return true;
 }
-// Liste des Sprachmodells gesammelt übernehmen: per Knopf aus der Zwischenablage oder ins Feld eingesetzt.
-function termsSheet(d) {
-  sheet('Neue Wörter', close => {
+// Liste eines Sprachmodells gesammelt in die eigene Liste übernehmen.
+function importTerms(raw) {
+  const found = parseTerms(raw);
+  if (!found) { say('Darin steckt kein lesbares JSON. Erwartet wird z. B. {"namen":[],"orte":[],"organisationen":[]}.'); return false; }
+  const known = new Set(Go.db.list.flatMap(e => [e.term, ...(e.aliases || [])]).map(t => t.toLowerCase()));
+  const fresh = found.filter(f => {
+    const t = f.term.toLowerCase();
+    if (f.kind === 'Zahl' || known.has(t) || (f.kind === 'Begriff' && SAFE.has(t))) return false;
+    return known.add(t);
+  });
+  if (!fresh.length) { toast('Nichts Neues gefunden'); return true; }
+  Go.change(`${fresh.length} neu in der Liste`, () => { Go.db.list.push(...fresh.map(f => ({ id: uid(), term: f.term, kind: f.kind, aliases: [], anon: true }))); });
+  return true;
+}
+function termsSheet() {
+  sheet('Wörter importieren', close => {
     const box = el('textarea', { 'aria-label': 'Liste einsetzen', placeholder: 'Oder hier lange drücken, „Einsetzen“' });
-    const add = async raw => { if (await takeTerms(d, raw)) { close(); Go.render(); } };
+    const add = raw => { if (importTerms(raw)) close(); };
     box.addEventListener('paste', () => setTimeout(() => { if (box.value.trim()) add(box.value); }, 50));
     return [
-      btn('Aus Zwischenablage übernehmen', () => add(), 'primary'),
+      btn('Aus Zwischenablage übernehmen', async () => { const t = await readClip(); if (t !== null) add(t); }, 'primary'),
       box,
       btn('Zur Liste hinzufügen', () => { if (box.value.trim()) add(box.value); }),
-      dim('Alle Funde, die im Text stehen, kommen mit ihrer Kategorie in die Liste. Der Kurzbefehl muss die Antwort als Text kopieren.'),
+      dim('Erwartet wird die JSON-Antwort mit Kategorien. Der Auftrag dafür steht unter ⋯ („Anfrage Begriffe“).'),
     ];
   });
 }
 function aiSheet(d, a) {
   const restored = el('div');
-  sheet('Externe KI', (close, redraw) => {
+  sheet('KI Bearbeiten', (close, redraw) => {
     const head = TASKS[run.task];
     const out = head ? `${head} Platzhalter in eckigen Klammern (z. B. [PERSON_123]) unverändert übernehmen.\n\n${a.text}` : a.text;
     const old = Go.get(Go.key('map'), null); // Stand bis 0.7.0
     const saved = Go.get(Go.key('maps'), {})[d.id] || (old?.id === d.id ? old.map : null);
-    const answer = el('textarea', { className: 'pastehere', 'aria-label': 'Antwort der KI', placeholder: 'Antwort hier einsetzen' });
+    const answer = el('textarea', { 'aria-label': 'Antwort der KI', placeholder: 'Antwort hier einsetzen' });
     return [
       seg(Object.keys(TASKS), run.task, t => { run.task = t; redraw(); }),
-      btn(head ? 'Mit Auftrag kopieren (anonym)' : 'Anonym kopieren', async () => { if (await copyAnon(d, a.map, out)) redraw(); }, 'primary'),
+      btn(head ? 'Mit Auftrag kopieren (anonym)' : 'Anonym kopieren', async () => { if (await copyAnon(d, a.map, out)) { redraw(); flash(document.querySelector('dialog[open] .btn.primary')); } }, 'primary'),
       h2('Antwort der KI'),
       saved ? [
         answer,
@@ -964,7 +978,7 @@ function aiSheet(d, a) {
             const result = restore(answer.value.trim(), saved);
             restored.replaceChildren(el('div', { className: 'form' }, el('div', { className: 'preview' }, result),
               btn('An den Eintrag anhängen', () => { d.text = `${d.text.trim()}\n\n### KI (${run.task})\n${result}`; delete d.sentAt; close(); run = null; setDraft(d); Go.go('write'); }, 'primary'),
-              btn('Kopieren', () => copy(result, 'Kopiert.'))));
+              btn('Kopieren', e => { const b = e.currentTarget; copy(result).then(ok => ok && flash(b)); })));
           }, 'grow')),
         restored,
       ] : dim('Erst den anonymen Text kopieren. Die Zuordnung bleibt auf dem Gerät.'),
@@ -975,21 +989,84 @@ function aiSheet(d, a) {
 const anonSwitch = e => el('input', { type: 'checkbox', className: 'check', 'aria-label': `${e.term} anonymisieren`, checked: isAnon(e),
   onclick: ev => ev.stopPropagation(), onchange: ev => { e.anon = ev.target.checked; run?.keep.delete(e.term.toLowerCase()); Go.save(); Go.render(); } });
 
+let picking = false, result = '';
+const picked = new Set();
+const chosenEntries = () => Go.db.entries.filter(e => picked.has(e.id)).sort((a, b) => a.date.localeCompare(b.date));
+// Mehrere Einträge als ein Text; ein einzelner geht ohne Überschrift raus.
+const joined = list => list.length === 1 ? list[0].text : list.map(e => `## ${e.date}${e.title ? ' ' + e.title : ''}\n\n${e.text.trim()}`).join('\n\n');
+// Ein Tag = eine Datei, so wie die Notizen im Vault.
+function mdFiles(list) {
+  const days = new Map();
+  for (const e of list) {
+    const name = fileName(e) + '.md';
+    days.set(name, days.has(name) ? days.get(name) + '\n' + body(e) : markdown(e));
+  }
+  return [...days].map(([name, text]) => new File([text], name, { type: 'text/markdown' }));
+}
+async function exportMd(list) {
+  const files = mdFiles(list);
+  if (navigator.canShare?.({ files })) { try { await navigator.share({ files }); } catch { /* abgebrochen */ } return; }
+  for (const file of files) {
+    const a = el('a', { href: URL.createObjectURL(file), download: file.name });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+}
+// Notiz aus dem Vault lesen: Datum aus dem Kopf oder Dateinamen, erste Überschrift als Titel.
+function parseNote(name, raw) {
+  const head = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  const date = head?.[1].match(/^date:\s*(\d{4}-\d{2}-\d{2})/m)?.[1] || name.match(/\d{4}-\d{2}-\d{2}/)?.[0] || today();
+  let text = raw.slice(head?.[0].length || 0).replace(/\r/g, '').trim(), title = '';
+  const first = text.match(/^## (.+)\n*/);
+  if (first) { title = first[1].trim(); text = text.slice(first[0].length).trim(); }
+  return { id: uid(), date, title, text, file: name.replace(/\.(md|markdown|txt)$/i, '') };
+}
+async function loadNotes(files) {
+  const notes = [];
+  for (const f of files) notes.push(parseNote(f.name, await f.text()));
+  const fresh = notes.filter(n => n.text && !Go.db.entries.some(e => e.date === n.date && e.text === n.text));
+  if (!fresh.length) return say('Keine neuen Einträge in der Auswahl.');
+  Go.change(`${fresh.length} ${fresh.length === 1 ? 'Eintrag' : 'Einträge'} geladen`, () => { Go.db.entries.push(...fresh); });
+}
+function resultSheet() {
+  sheet('Ergebnis', () => {
+    const box = el('textarea', { 'aria-label': 'Ergebnis', placeholder: 'Hier lange drücken, „Einsetzen“', value: result, className: 'result', oninput: e => { result = e.target.value; } });
+    return [
+      btn('Aus Zwischenablage holen', async () => { const t = await readClip(); if (t !== null) { done(); box.value = result = t; } }, 'primary'),
+      box,
+      btn('Kopieren', e => { const b = e.currentTarget; if (result) copy(result).then(ok => ok && flash(b)); }),
+    ];
+  });
+}
 function entries() {
   const box = el('div', { className: 'form' });
-  const draw = q => box.replaceChildren(...[...Go.db.entries].sort((a, b) => b.date.localeCompare(a.date))
-    .filter(e => (e.title + ' ' + e.text).toLowerCase().includes(q))
-    .map(e => card(`${fmtDate(e.date)}${e.title ? ' · ' + e.title : ''}`, e.text.slice(0, 90) + (e.text.length > 90 ? ' …' : ''),
-      () => draft().id === e.id ? Go.go('write') : replaceDraft({ ...e }),
-      del('Eintrag löschen', () => Go.change('Eintrag gelöscht (Obsidian bleibt)', () => { Go.db.entries = Go.db.entries.filter(x => x.id !== e.id); })))));
+  let query = '';
+  const toggle = id => { picked.has(id) ? picked.delete(id) : picked.add(id); Go.render(); };
+  const draw = () => box.replaceChildren(...[...Go.db.entries].sort((a, b) => b.date.localeCompare(a.date))
+    .filter(e => (e.title + ' ' + e.text).toLowerCase().includes(query))
+    .map(e => {
+      const c = card(`${fmtDate(e.date)}${e.title ? ' · ' + e.title : ''}`, e.text.slice(0, 90) + (e.text.length > 90 ? ' …' : ''),
+        () => picking ? toggle(e.id) : draft().id === e.id ? Go.go('write') : replaceDraft({ ...e }),
+        picking ? el('input', { type: 'checkbox', className: 'check', 'aria-label': `${e.title || e.date} auswählen`, checked: picked.has(e.id), onclick: ev => ev.stopPropagation(), onchange: () => toggle(e.id) })
+          : del('Eintrag löschen', () => Go.change('Eintrag gelöscht (Obsidian bleibt)', () => { Go.db.entries = Go.db.entries.filter(x => x.id !== e.id); })));
+      return c;
+    }));
   let timer;
-  const search = input('q', { type: 'search', placeholder: 'Suchen', oninput: e => { clearTimeout(timer); timer = setTimeout(() => draw(e.target.value.toLowerCase()), 250); } });
-  draw('');
+  const search = input('q', { type: 'search', placeholder: 'Suchen', oninput: e => { clearTimeout(timer); timer = setTimeout(() => { query = e.target.value.toLowerCase(); draw(); }, 250); } });
+  draw();
   const old = binned();
-  return [h1('Einträge'), search, box, Go.db.entries.length ? null : dim('Noch keine Einträge.'),
-    old.length ? [h2('Verworfen oder überschrieben'), old.map(x => card(`${fmtDate(x.date)}${x.title ? ' · ' + x.title : ''}`, x.text.slice(0, 90) + (x.text.length > 90 ? ' …' : ''),
+  const file = el('input', { type: 'file', multiple: true, accept: '.md,.markdown,.txt,text/markdown,text/plain', hidden: true, onchange: e => { const list = [...e.target.files]; e.target.value = ''; loadNotes(list); } });
+  const need = fn => () => picked.size ? fn() : say('Erst Einträge antippen.');
+  const pick = shortcutRow('entries', need(() => { result = ''; runShortcut('entries', joined(chosenEntries())); }));
+  return [
+    h1('Einträge'),
+    row(btn(picking ? `Fertig (${picked.size})` : 'Auswählen', () => { picking = !picking; picked.clear(); Go.render(); }, 'grow' + (picking ? ' primary' : '')),
+      btn('Aus Vault laden', () => file.click(), 'grow'), file),
+    picking ? [pick, row(btn('Ergebnis', resultSheet, 'grow'), btn('Ins Vault exportieren', need(() => exportMd(chosenEntries())), 'grow'))] : null,
+    search, box, Go.db.entries.length ? null : dim('Noch keine Einträge.'),
+    old.length && !picking ? [h2('Verworfen oder überschrieben'), old.map(x => card(`${fmtDate(x.date)}${x.title ? ' · ' + x.title : ''}`, x.text.slice(0, 90) + (x.text.length > 90 ? ' …' : ''),
       // als eigener Eintrag zurück, damit beim Speichern nichts überschrieben wird
-      () => replaceDraft({ id: uid(), date: x.date, title: x.title, text: x.text })))] : null];
+      () => replaceDraft({ id: uid(), date: x.date, title: x.title, text: x.text })))] : null,
+  ];
 }
 
 function listView() {
@@ -1000,7 +1077,7 @@ function listView() {
       field('Richtige Schreibweise', input('term', { value: e.term, required: true })),
       field('Art', select('kind', STORED_KINDS, e.kind)),
       field('Falsch gehört als (mit Komma)', input('aliases', { value: (e.aliases || []).join(', '), autocapitalize: 'off' })),
-      el('label', { className: 'card' }, el('span', { className: 'grow' }, 'Beim Anonymisieren ersetzen'),
+      el('label', { className: 'card' }, el('span', { className: 'grow' }, 'Für die KI ersetzen'),
         el('input', { type: 'checkbox', className: 'check', name: 'anon', checked: isAnon(e) })),
     ], 'Speichern', v => {
       if (Go.db.list.some(x => x !== e && x.term.toLowerCase() === v.term.toLowerCase())) return toast('Steht schon in der Liste');
@@ -1022,17 +1099,18 @@ function listView() {
     const term = field1.value.trim();
     if (!term) { field1.focus(); return; }
     if (Go.db.list.some(x => x.term.toLowerCase() === term.toLowerCase())) return toast('Steht schon in der Liste');
-    Go.db.list.push({ id: uid(), term, kind, aliases: [], anon: kind !== 'Begriff' }); Go.save(); Go.render(); toast(`„${term}“ eingetragen`);
+    Go.db.list.push({ id: uid(), term, kind, aliases: [], anon: kind !== 'Begriff' }); Go.save(); field1.value = ''; Go.render();
   };
   field1.addEventListener('input', debounce(draw));
   const kinds = seg(STORED_KINDS, null, add);
   kinds.classList.add('kinds');
   draw();
   return [
-    row(el('h1', { className: 'grow' }, 'Liste'), info(`Eine Liste für beides: Jeder Eintrag verbessert die Korrektur. Mit Haken wird er beim Anonymisieren auch ersetzt (Begriffe sind ohne Haken). Fest eingebaut sind außerdem ${STD_TERMS.length} Kletterbegriffe (bleiben stehen), ${STD_PLACES.length} Orte und ${STD_NAMES.length} Vornamen (werden ersetzt).`)),
+    row(el('h1', { className: 'grow' }, 'Liste'), info(`Eine Liste für beides: Jeder Eintrag verbessert die Korrektur. Mit Haken wird er in der KI-Bearbeitung auch ersetzt (Begriffe sind ohne Haken). Fest eingebaut sind außerdem ${STD_TERMS.length} Kletterbegriffe (bleiben stehen), ${STD_PLACES.length} Orte und ${STD_NAMES.length} Vornamen (werden ersetzt).`)),
     field1,
     dim('Neu eintragen als:'), kinds,
-    dim('Haken = beim Anonymisieren ersetzen'),
+    btn('Wörter importieren', termsSheet),
+    dim('Haken = in der KI-Bearbeitung ersetzen'),
     box,
   ];
 }
@@ -1052,7 +1130,7 @@ function settingsView() {
     h2('Testen: Zwischenablage'), btn('Zwischenablage ansehen', clipSheet),
     ...shortcutSettings(),
     heading('Anfragen für die Kurzbefehle', 'In „Modell verwenden“ zuerst diesen Text einsetzen, dahinter die Variable „Kurzbefehleingabe“.'),
-    [['Korrektur', CORRECT], ['Begriffe', FIND]].map(([label, task]) => [btn(`Anfrage ${label} kopieren`, () => copy(task).then(ok => ok && toast('Kopiert'))), dim(task)]),
+    [['Korrektur', CORRECT], ['Begriffe', FIND]].map(([label, task]) => [btn(`Anfrage ${label} kopieren`, e => { const b = e.currentTarget; copy(task).then(ok => ok && flash(b)); }), dim(task)]),
     heading('Anleitungen', 'Kurzbefehl anlegen (je Name einmal): In „Kurzbefehle“ auf +, den Namen genau wie oben vergeben. 1. „Modell verwenden“, Modell „Auf dem Gerät“, als Anfrage den Text von oben und dahinter „Kurzbefehleingabe“, Ausgabe „Text“. 2. „In die Zwischenablage kopieren“ mit „Antwort“. Für Starts von Hand in der ersten Zeile „Wenn es keine Eingabe gibt: Zwischenablage abrufen“ wählen. Erst zurückwechseln, wenn der Kurzbefehl fertig ist. Den Auftrag schickt GoJournal mit. Diktat verbessern: Namen als Kontakte mit phonetischem Vornamen anlegen und unter Einstellungen › Allgemein › Tastatur › Textersetzung Kürzel anlegen.'),
   ];
 }
@@ -1076,8 +1154,8 @@ function shortcutSettings() {
 
 Go.start({
   name: 'GoJournal',
-  version: '0.14.1',
-  changelog: [['0.14.1', '2027-01-02', 'Menü bis ganz unten (Statusleiste nicht mehr durchscheinend).'], ['0.14.0', '2027-01-02', 'Während der Aufnahme löscht der linke Knopf Markierung oder letztes Wort.'], ['0.13.1', '2027-01-02', 'Text im Diktat dünner und kleiner, mit und ohne Mikrofon gleich.'], ['0.13.0', '2027-01-01', 'Anonymisieren aufgeräumt, Wörter ziehen, „Neue Wörter“; Speichern, Mikrofon, Stift unten.'], ['0.12.0', '2027-01-01', 'Knöpfe reagieren zuverlässiger, untere Leiste bleibt unten.'], ['0.11.2', '2027-01-01', 'Liste erkennt beide Apostroph-Arten; Zurücksetzen nutzt die Schreibweise der Liste.'], ['0.11.1', '2027-01-01', 'Anzeige zeigt genau den Text in der Zwischenablage.'], ['0.11.0', '2027-01-01', 'Kurzbefehle wahlweise mit Klartext oder anonym, eigener Reiter Anonymisieren, Knöpfe verschiebbar, Hilfe bei blockierter Spracherkennung.'], ['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
+  version: '0.15.0',
+  changelog: [['0.15.0', '2027-01-02', 'KI-Bearbeitung neu, Diktat entschlackt, Einträge mit Auswahl, Kurzbefehl und Vault.'], ['0.14.1', '2027-01-02', 'Menü bis ganz unten (Statusleiste nicht mehr durchscheinend).'], ['0.14.0', '2027-01-02', 'Während der Aufnahme löscht der linke Knopf Markierung oder letztes Wort.'], ['0.13.1', '2027-01-02', 'Text im Diktat dünner und kleiner, mit und ohne Mikrofon gleich.'], ['0.13.0', '2027-01-01', 'Anonymisieren aufgeräumt, Wörter ziehen, „Neue Wörter“; Speichern, Mikrofon, Stift unten.'], ['0.12.0', '2027-01-01', 'Knöpfe reagieren zuverlässiger, untere Leiste bleibt unten.'], ['0.11.2', '2027-01-01', 'Liste erkennt beide Apostroph-Arten; Zurücksetzen nutzt die Schreibweise der Liste.'], ['0.11.1', '2027-01-01', 'Anzeige zeigt genau den Text in der Zwischenablage.'], ['0.11.0', '2027-01-01', 'Kurzbefehle wahlweise mit Klartext oder anonym, eigener Reiter Anonymisieren, Knöpfe verschiebbar, Hilfe bei blockierter Spracherkennung.'], ['0.10.6', '2027-01-01', 'Kurzbefehle bekommen nur den Text; Auftrag nur beim Kopieren für externe KI.'], ['0.10.5', '2027-01-01', 'Auftrag und Text gehen direkt als Kurzbefehleingabe mit.'], ['0.10.4', '2027-01-01', 'Namenssuche schickt immer den Suchauftrag mit, Nachricht an den Kurzbefehl sichtbar und kopierbar.'], ['0.10.3', '2027-01-01', 'Kurzbefehle starten wie von Hand und holen sich die Zwischenablage selbst.'], ['0.10.2', '2027-01-01', 'Feld zum Einsetzen von Hand, klarere Kurzbefehl-Anleitung.'], ['0.10.1', '2027-01-01', 'Zwischenablage direkt beim Anonymisieren ansehen.'], ['0.10.0', '2027-01-01', 'Anonymisieren mit großem Text und drei Bereichen, eine Liste mit Schalter „anonymisieren“, Hinzufügen mit einem Tipp auf die Art.'], ['0.9.0', '2027-01-01', 'Speichern neben dem Mikrofon (Lokal oder Obsidian), Korrigieren und KI beim Bearbeiten, Dateiname oben, Bearbeiten-Knopf repariert, Nachfrage vor neuem Eintrag, Verworfenes zurückholbar, normale Schrift.'], ['0.8.1', '2027-01-01', 'Liest auch formatierten Text aus der Zwischenablage, Testanzeige, Kopierknopf unter dem anonymen Text.'], ['0.8.0', '2027-01-01', 'Face-ID-Sperre unter Mehr, Live-Text farbig direkt im Textfeld, aufgeräumtes Diktat: Bearbeiten nur bei Bedarf, Datum und Titel beim Speichern.'], ['0.7.1', '2027-01-01', 'Begriffe-Suche findet auch Daten und Zahlen, Zahlen werden nicht gespeichert, keine doppelten Einträge, Zuordnung je Eintrag.'], ['0.7.0', '2027-01-01', 'Knöpfe nur mit Symbolen, Wort antippen markiert, Tastatur nur auf Wunsch, Einsetzen und Kopieren per Knopf, mehrere Kurzbefehle, Namen per Kurzbefehl finden.'], ['0.6.0', '2027-01-01', 'Aufnahme-Knopf unten, drei Schritte, Hörfehler bei Befehlen, eine Notiz je Tag, Vaults und Ordner wählbar, Standardlisten, Leitfrage.'], ['0.5.0', '2027-01-01', 'Feste Leiste mit Rückgängig, „streich das“, Bildschirm bleibt an, Signal beim Stopp, Namenskorrektur, mehr Speicher.'], ['0.4.0', '2027-01-01', 'Angesagte Satzzeichen, Zeilen, Absätze und Stichpunkte werden umgesetzt.'], ['0.3.0', '2027-01-01', 'Schmale Tab-Leiste nur mit Icons. Knöpfe für Zeilenumbruch, Stichpunkt und Absatz.'], ['0.2.0', '2027-01-01', 'Großer Aufnahme-Knopf mit Spracherkennung und Live-Anzeige.'], ['0.1.0', '2027-01-01', 'Erste Version: Diktat, Korrektur mit eigener Liste, Obsidian-Übergabe, Anonymisierung mit Rückersetzung.']],
   empty: () => ({ entries: [], list: [], settings: {}, days: {} }),
   testData: () => ({
     test: true,
@@ -1090,7 +1168,7 @@ Go.start({
   onModeChange: () => { run = null; skipped = []; history = []; done(); },
   settings: settingsView,
   onRender: tab => { if (run && tab !== 'anon') run.left = true; paintDock(tab === 'write' && !Go.open); },
-  tabs: [['write', 'mic', 'Diktat'], ['anon', 'mask', 'Anonymisieren'], ['entries', 'list', 'Einträge'], ['list', 'star', 'Liste']],
+  tabs: [['write', 'mic', 'Diktat'], ['anon', 'mask', 'KI-Bearbeitung'], ['entries', 'list', 'Einträge'], ['list', 'star', 'Liste']],
   views: {
     write: () => Go.open === 'fix' ? fix() : write(),
     anon: anonTab,

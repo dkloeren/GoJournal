@@ -1,6 +1,6 @@
 'use strict';
 // Reine Textlogik: Korrekturvorschläge und Anonymisierung. Alles lokal.
-const KINDS = { Name: 'PERSON', Ort: 'ORT', Adresse: 'ADRESSE', Begriff: 'BEGRIFF', Datum: 'DATUM', Zahl: 'ZAHL' };
+const KINDS = { Name: 'PERSON', Ort: 'ORT', Adresse: 'ADRESSE', Datum: 'DATUM', Organisation: 'ORGANISATION', Kontakt: 'KONTAKT', Gesundheit: 'GESUNDHEIT', Finanzen: 'FINANZEN', Begriff: 'BEGRIFF', Zahl: 'ZAHL' };
 const STORED_KINDS = Object.keys(KINDS).filter(k => k !== 'Zahl'); // Zahlen gelten nur für den Durchlauf
 // Eine Liste für Korrektur und Anonymisieren. Ohne eigene Wahl werden Begriffe nur korrigiert, alles andere auch ersetzt.
 const isAnon = e => e.anon ?? e.kind !== 'Begriff';
@@ -132,7 +132,7 @@ const restore = (text, map) => Object.entries(map).reduce((t, [token, str]) =>
   t.replace(new RegExp(`\\\\?\\[?${token.slice(1, -1).replace('_', '\\\\?_')}\\\\?\\]?(?!\\d)`, 'g'), () => str), text);
 
 // Liest das JSON eines Sprachmodells großzügig: Codezäune, Vor- und Nachtext, typografische Anführungszeichen, deutsche oder englische Schlüssel.
-const TERM_KEYS = [[/^(namen?|personen?|persons?|people|names?)/, 'Name'], [/^(ort|places?|locations?)/, 'Ort'], [/^(adress|address)/, 'Adresse'], [/^(begriff|terms?|organi|firmen|vereine|sonstig)/, 'Begriff'], [/^(daten$|datum|dates?)/, 'Datum'], [/^(zahl|nummer|numbers?)/, 'Zahl']];
+const TERM_KEYS = [[/^(namen?|personen?|persons?|people|names?)/, 'Name'], [/^(ort|places?|locations?)/, 'Ort'], [/^(adress|address)/, 'Adresse'], [/^(organi|firm|verein|arbeitgeber|schule)/, 'Organisation'], [/^(kontakt|telefon|phone|e-?mail|contact)/, 'Kontakt'], [/^(gesundheit|diagnos|health|medizin)/, 'Gesundheit'], [/^(finanz|konto|iban|finance)/, 'Finanzen'], [/^(begriff|terms?|sonstig)/, 'Begriff'], [/^(daten$|datum|dates?)/, 'Datum'], [/^(zahl|nummer|numbers?)/, 'Zahl']];
 function parseTerms(raw) {
   const cut = raw.slice(Math.max(0, raw.search(/[[{]/)), Math.max(raw.lastIndexOf('}'), raw.lastIndexOf(']')) + 1);
   const tidy = s => s.replace(/,\s*([}\]])/g, '$1');
